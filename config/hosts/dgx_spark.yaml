@@ -12,14 +12,16 @@ paths:
 vllm_service:
   launcher: "bare_metal_venv"
   endpoint_url: "http://127.0.0.1:8000"
+  engine_url: "http://127.0.0.1:8001"
   model_id: "Qwen/Qwen3-VL-4B-Instruct"      # Official standard (or Qwen/Qwen3-VL-8B-Instruct-AWQ)
   optional_challenger_models:
-    - "Qwen/Qwen4-35B-A3B"                   # [Option] Compare on spare schedule after Gate 2
     - "nvidia/Cosmos-Reason2-2B"
+    - "Qwen/Qwen3-VL-8B-Instruct-AWQ"
   dtype: "float16"
-  gpu_memory_utilization: 0.40
+  effective_memory_cap_gb: 25.6
+  gpu_memory_utilization: 0.21               # <= 25.4 GiB out of 121 GiB UMA (matches Orin 25.6 GB hard cap)
   max_model_len: 4096
-  max_num_seqs: 1
+  max_num_seqs: 5                            # Parallel 5-frame independent scale LCD voting
   enforce_eager: true
 
 control_tower:

@@ -106,7 +106,10 @@ def test_orthogonal_host_x_mode_runtime_config_matrix(host: str, mode: str) -> N
     assert ctx.mode == mode
     assert ctx.config["project"]["target_device"] == "color_laser_mfp"
     assert ctx.config["vllm_service"]["model_id"] == "Qwen/Qwen3-VL-4B-Instruct"
-    assert float(ctx.config["vllm_service"]["gpu_memory_utilization"]) == 0.40
+    expected_util = 0.21 if host == "dgx_spark" else 0.40
+    assert float(ctx.config["vllm_service"]["gpu_memory_utilization"]) == expected_util
+    assert float(ctx.config["vllm_service"]["effective_memory_cap_gb"]) <= 25.6
+    assert int(ctx.config["vllm_service"]["max_num_seqs"]) == 5
     assert ctx.trt_cache_dir.name == host
     if mode == "real":
         assert int(ctx.config["cameras"]["d455f_wrist"]["emitter_enabled"]) == 1

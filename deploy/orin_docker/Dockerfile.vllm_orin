@@ -1,11 +1,13 @@
-# Jetson AGX Orin 64GB L4T vLLM Cognitive Service Container (Zero ROS 2 Dependency, 0.40 Unified Memory Cap)
+# Jetson AGX Orin 64GB L4T 2-Tier vLLM Cognitive Service Container (Zero ROS 2 Dependency, 0.40 = 25.6GB Hard Cap)
 # Official Standard Model: Qwen/Qwen3-VL-4B-Instruct (Pure FP16 merged) or Qwen/Qwen3-VL-8B-Instruct-AWQ
 FROM nvcr.io/nvidia/l4t-pytorch:r36.4.0-pth2.5-py3
 
 ENV DEBIAN_FRONTEND=noninteractive \
     PYTHONUNBUFFERED=1 \
     JIKJI_HOST=jetson_orin \
-    JIKJI_ARTIFACTS_DIR=/workspace/team6_JIKJI/artifacts
+    JIKJI_ARTIFACTS_DIR=/workspace/team6_JIKJI/artifacts \
+    JIKJI_VLLM_GPU_UTIL=0.40 \
+    JIKJI_VLLM_MAX_SEQS=5
 
 WORKDIR /workspace/team6_JIKJI
 COPY config/ ./config/
@@ -13,6 +15,8 @@ COPY modules/__init__.py ./modules/__init__.py
 COPY modules/common/ ./modules/common/
 COPY modules/vllm_service/ ./modules/vllm_service/
 
+RUN chmod +x modules/vllm_service/launchers/serve_dgx_venv.sh
+
 ENV PYTHONPATH=/workspace/team6_JIKJI
 EXPOSE 8000
-CMD ["/usr/bin/python3", "-m", "modules.vllm_service.api_server.app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["bash", "modules/vllm_service/launchers/serve_dgx_venv.sh", "--gpu-mem-util", "0.40", "--max-num-seqs", "5", "--enforce-eager"]

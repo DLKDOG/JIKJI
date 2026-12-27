@@ -20,7 +20,7 @@ from modules.common.workcell.zones import ZoneId
 class VllmHttpClient:
     """Communicates with `vllm_service` purely over HTTP JSON (`VLLM_URL`) and degrades gracefully when offline."""
 
-    def __init__(self, endpoint_url: str | None = None, timeout_sec: float = 3.0) -> None:
+    def __init__(self, endpoint_url: str | None = None, timeout_sec: float = 90.0) -> None:
         self.endpoint_url = (endpoint_url or resolve_vllm_url()).rstrip("/")
         self.timeout_sec = float(timeout_sec)
 
@@ -79,16 +79,17 @@ class VllmHttpClient:
         active_task: str,
         trigger_zone: ZoneId,
         first_line_status: SceneSafetyStatus,
+        roi_image_path: str | None = None,
     ) -> AdvisoryResponse:
-        resp = self._post_json(
-            "/v1/advise_exception",
-            {
-                "dispatch_id": dispatch_id,
-                "active_task": active_task,
-                "trigger_zone": trigger_zone.value,
-                "trigger_reason": first_line_status.value,
-            },
-        )
+        payload: dict[str, Any] = {
+            "dispatch_id": dispatch_id,
+            "active_task": active_task,
+            "trigger_zone": trigger_zone.value,
+            "trigger_reason": first_line_status.value,
+        }
+        if roi_image_path:
+            payload["roi_image_path"] = roi_image_path
+        resp = self._post_json("/v1/advise_exception", payload)
         if resp is None:
             fallback = AdvisoryResponse(
                 dispatch_id=dispatch_id,

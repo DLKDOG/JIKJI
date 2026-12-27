@@ -82,13 +82,16 @@ if [[ "$SKIP_ROS" == "false" ]]; then
     echo "[1/3] Linked relative symlink: $LINK_PATH -> $(readlink "$LINK_PATH")"
 
     echo "[1/3] Building 4 JIKJI ROS 2 packages with Python fixed to $SYS_PYTHON..."
+    # Auto-clean legacy jikji_ros_bridge or stale CMakeCache from pre-7-module layout
+    rm -rf "$ROS2_WS/build/jikji_ros_bridge" "$ROS2_WS/install/jikji_ros_bridge"
+    if [[ -f "$ROS2_WS/build/jikji_interfaces/CMakeCache.txt" ]] && ! grep -q "modules/common/ros2_interfaces" "$ROS2_WS/build/jikji_interfaces/CMakeCache.txt"; then
+        rm -rf "$ROS2_WS/build/jikji_interfaces" "$ROS2_WS/install/jikji_interfaces" \
+               "$ROS2_WS/build/jikji_bringup" "$ROS2_WS/install/jikji_bringup"
+    fi
     (
         set +u
-        unset CONDA_PREFIX
+        unset CONDA_PREFIX AMENT_PREFIX_PATH CMAKE_PREFIX_PATH COLCON_PREFIX_PATH
         source /opt/ros/jazzy/setup.bash
-        if [[ -f "$ROS2_WS/install/setup.bash" ]]; then
-            source "$ROS2_WS/install/setup.bash"
-        fi
         set -u
         cd "$ROS2_WS"
         colcon build --symlink-install \

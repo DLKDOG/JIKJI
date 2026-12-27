@@ -1,11 +1,12 @@
-"""[Safety Layer 3 & Unified Wrapper] Tool CoM check, Per-SubSkill Force Cutoff -> 10mm Backoff, 0ms Human Lock."""
+"""[Safety Layer 3 & Unified Wrapper] Tool CoM check, Per-SubSkill `TCP -Z` Force Backoff, 0ms Human Lock."""
 from __future__ import annotations
 
 from typing import Any, Sequence
 import numpy as np
 
-from modules.common.contracts.skill_specs import get_subskill_spec
+from modules.common.contracts.skill_specs import SubSkillSpec, get_subskill_spec
 from modules.common.contracts.tier1_schemas import SceneSafetyStatus
+from modules.common.math3d.transforms import pose_zyz_to_se3, se3_to_pose_zyz
 from modules.robot_runtime.safety.kinematic_clamp import KinematicStepClamp
 from modules.robot_runtime.safety.workspace_guard import WorkspaceAndSphereGuard
 
@@ -46,6 +47,23 @@ class ForceAndHumanGuard:
         limit_n = float(self.force_limits_n.get(subskill_id, get_subskill_spec(subskill_id).force_cutoff_n))
         return float(measured_force_n) > limit_n, limit_n
 
+    def compute_backoff_pose_zyz(self, current_pose_zyz: Sequence[float], spec: SubSkillSpec) -> list[float]:
+        """Retreat 10mm along `TCP -Z` (opposite of approach axis) or `backoff_dir_base_override` (ADR-002 Gate 5-A)."""
+        t_cur = pose_zyz_to_se3(current_pose_zyz)
+        if spec.backoff_dir_base_override is not None:
+            dir_base = np.asarray(spec.backoff_dir_base_override, dtype=np.float64).reshape(3)
+        else:
+            dir_tcp = np.asarray(spec.backoff_dir_tcp, dtype=np.float64).reshape(3)
+            dir_base = t_cur[:3, :3] @ dir_tcp
+        norm = float(np.linalg.norm(dir_base))
+        if norm < 1e-12:
+            dir_base = np.array([0.0, 0.0, 1.0], dtype=np.float64)
+        else:
+            dir_base = dir_base / norm
+        t_backoff = t_cur.copy()
+        t_backoff[:3, 3] = t_cur[:3, 3] + self.BACKOFF_DISTANCE_M * dir_base
+        return se3_to_pose_zyz(t_backoff)
+
 
 class HardwareSafetyWrapper:
     """Mandatory 3-Layer Final Gate (`Layer 1 Clamp` + `Layer 2 Workspace/Spheres` + `Layer 3 Force/Human`)."""
@@ -83,14 +101,11 @@ class HardwareSafetyWrapper:
         spec = get_subskill_spec(subskill_id)
         force_exceeded, limit_n = self.layer3.verify_safe_to_move(subskill_id, measured_force_n)
         if force_exceeded:
-            # Automatic 10mm protective Z/retract backoff command
-            cur = np.asarray(current_pose_zyz, dtype=np.float64)
-            backoff_pose = cur.copy()
-            backoff_pose[2] += self.layer3.BACKOFF_DISTANCE_M
-            self.layer2.check_point(backoff_pose)
+            backoff_pose = self.layer3.compute_backoff_pose_zyz(current_pose_zyz, spec)
+            self.layer2.check_segment_1mm(current_pose_zyz, backoff_pose, keepout_planes=keepout_planes)
             return {
                 "status": "FORCE_CUTOFF_BACKOFF_10MM",
-                "command_pose_zyz": backoff_pose.tolist(),
+                "command_pose_zyz": backoff_pose,
                 "speed_mps": self.layer1.max_contact_speed_mps,
                 "clamped": True,
                 "force_limit_n": limit_n,

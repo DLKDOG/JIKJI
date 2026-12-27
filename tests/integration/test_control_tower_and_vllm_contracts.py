@@ -119,3 +119,68 @@ def test_training_asset_registry_no_flip_and_exporter_gate(tmp_path: Path) -> No
 
     bundle = bundle_subskill_release("3-D", releases_root=tmp_path / "releases")
     assert Path(bundle["skill_spec_json"]).is_file()
+
+
+def test_single_process_control_tower_runtime_token_ssot_and_manifest_json_compat(tmp_path: Path) -> None:
+    import json
+    from modules.common.contracts.skill_specs import get_subskill_spec
+    from modules.common.contracts.tier1_schemas import SceneSafetyStatus
+    from modules.common.workcell.zones import CoreTaskCode
+    from modules.control_tower.web_ui.backend_fastapi import MissionControlApp
+    from modules.data.collectors.motion_recorder import ContactStepSample50Hz, MicroMotionRecorder
+    from modules.robot_runtime.ros2.jikji_runtime_ros.jikji_runtime_ros.runtime_node import Tier2RuntimeCoordinator
+    from modules.training.imitation_act.train_act import ACTTrainingJob
+
+    # 1. Runtime SSOT issues s2_latch_token during Task 4 -> Control Tower mirrors & validates it
+    coord = Tier2RuntimeCoordinator()
+    app = MissionControlApp(db_dir=tmp_path / "ct_toner_db", enable_ros2=False, vllm_url="http://127.0.0.1:59999")
+
+    # Mode A one-click dispatch via MissionControlApp REST handler works 100% with vLLM offline
+    disp_out = app.handle_dispatch_request({"mode": "A", "task_code": "TASK_1_EJECT"})
+    assert disp_out["dispatch"]["status"] == "READY"
+
+    # Task 4 enters S2 waiting in Runtime SSOT
+    t4_res = coord.execute_single_task_sim(CoreTaskCode.TASK_4_CASSETTE_COLLAB)
+    assert t4_res["awaiting_operator_confirm"] is True
+    ssot_token = t4_res["s2_latch_token"]
+    assert ssot_token is not None
+
+    # Stream snapshot from Runtime -> Control Tower
+    app.ingest_runtime_status(coord.status_snapshot())
+    assert app.get_dashboard_state()["active_s2_token"] == ssot_token
+
+    # Wrong token rejected; authoritative SSOT token accepted by both Control Tower pre-filter & Runtime SSOT!
+    bad = app.handle_operator_confirm_request({"s2_latch_token": "stale_wrong_token"})
+    assert bad["accepted"] is False
+    good = app.handle_operator_confirm_request({"s2_latch_token": ssot_token})
+    assert good["accepted"] is True
+    rt_ok, _ = coord.handle_operator_confirm(ssot_token, True)
+    assert rt_ok is True
+
+    # Human re-entering Zone_H invalidates old token & mints a new SSOT token
+    coord.set_zone_h_status(SceneSafetyStatus.HUMAN_PRESENT)
+    app.ingest_runtime_status(coord.status_snapshot())
+    assert app.get_dashboard_state()["active_s2_token"] != ssot_token
+
+    # 2. Gate 6: MicroMotionRecorder writes `manifest.json` -> ACTTrainingJob reads `manifest.json` seamlessly!
+    seed_dir = tmp_path / "seed_3d"
+    rec = MicroMotionRecorder("3-D")
+    rec.append_sample(
+        ContactStepSample50Hz(
+            timestamp_s=0.0,
+            joint_pos_rad=[0.0] * 6,
+            joint_vel_rad_s=[0.0] * 6,
+            tcp_pose_m_zyz_deg=[0.62, -0.25, 0.255, -90.0, 110.0, 0.0],
+            ext_wrench_6d_n_nm=[0.0] * 6,
+            gripper_width_mm=40.0,
+            gripper_current_ma=450.0,
+        )
+    )
+    rec.dump_seed_pack(seed_dir)
+    assert (seed_dir / "manifest.json").is_file()
+    meta = json.loads((seed_dir / "manifest.json").read_text(encoding="utf-8"))
+    assert meta["subskill_id"] == "3-D"
+
+    job = ACTTrainingJob(spec=get_subskill_spec("3-D"), dataset_dir=seed_dir, strict_qc=False)
+    inspected = job.inspect_dataset()
+    assert not any("No manifest" in w for w in inspected["qc_warnings"])

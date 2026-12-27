@@ -10,6 +10,7 @@ robot:
   vel_scale: 1.0
   acc_ratio: 2.0
   rot_vel_degps: 45.0
+  micro_transport: "servol_stream"   # "servol_stream" (50Hz ServolStream topic) | "async_movel_blend" (MoveLine sync_type=1)
 
 gripper_hw:
   transport: "flange_ros2"   # "flange_ros2" or "usb_u2d2"

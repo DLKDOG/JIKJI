@@ -36,6 +36,9 @@ class SubSkillSpec:
     force_cutoff_n: float
     control_hz: int = 50
     visuomotor_hwc: tuple[int, int, int] | None = None
+    # ADR-002 Gate 5-A: Retreat along opposite of tool approach (`TCP -Z`) instead of world `+Z` to prevent rail damage
+    backoff_dir_tcp: tuple[float, float, float] = (0.0, 0.0, -1.0)
+    backoff_dir_base_override: tuple[float, float, float] | None = None
 
     @property
     def onnx_filename(self) -> str:

@@ -1,4 +1,4 @@
-"""Doosan E0509 Base Frame ([m], intrinsic ZYZ [deg]) <-> SE(3) / Quaternion / RPY transforms."""
+"""Doosan E0509 Base Frame ([m], intrinsic ZYZ [deg]) <-> SE(3) / Quaternion / RPY / SO(3) SLERP transforms."""
 from __future__ import annotations
 
 import math
@@ -19,14 +19,23 @@ def zyz_deg_to_matrix(a_deg: float, b_deg: float, c_deg: float) -> np.ndarray:
 
 
 def matrix_to_zyz_deg(rot: np.ndarray) -> tuple[float, float, float]:
-    """Extract Doosan intrinsic Z-Y-Z Euler angles [deg] from a 3x3 rotation matrix."""
+    """Extract Doosan intrinsic Z-Y-Z Euler angles [deg] from a 3x3 rotation matrix.
+
+    Handles both `B = 0 deg` (`r[2,2] -> +1`) and `B = 180 deg` (`r[2,2] -> -1`, e.g. `HOME_SAFE`)
+    singularities without 180-deg wrist-flip errors.
+    """
     r = np.asarray(rot, dtype=np.float64)
     b = math.acos(float(np.clip(r[2, 2], -1.0, 1.0)))
     if abs(math.sin(b)) > 1e-7:
         a = math.atan2(float(r[1, 2]), float(r[0, 2]))
         c = math.atan2(float(r[2, 1]), float(-r[2, 0]))
-    else:
+    elif r[2, 2] >= 0.0:
+        # B == 0 deg: R = Rz(a + c)
         a = math.atan2(float(r[1, 0]), float(r[0, 0]))
+        c = 0.0
+    else:
+        # B == 180 deg: R = [[-cos(a-c), -sin(a-c), 0], [-sin(a-c), cos(a-c), 0], [0, 0, -1]]
+        a = math.atan2(float(-r[1, 0]), float(-r[0, 0]))
         c = 0.0
     return math.degrees(a), math.degrees(b), math.degrees(c)
 
@@ -55,6 +64,17 @@ def matrix_to_rpy_rad(rot: np.ndarray) -> tuple[float, float, float]:
         pitch = math.atan2(float(-r[2, 0]), sy)
         yaw = 0.0
     return roll, pitch, yaw
+
+
+def rotvec_rad_to_matrix(rotvec_rad: Sequence[float] | np.ndarray) -> np.ndarray:
+    """Rodrigues exponential map `exp([w]_x)` from 3D axis-angle vector `[rx, ry, rz]` [rad] to SO(3)."""
+    w = np.asarray(rotvec_rad, dtype=np.float64).reshape(3)
+    theta = float(np.linalg.norm(w))
+    if theta < 1e-12:
+        return np.eye(3, dtype=np.float64)
+    ux, uy, uz = w / theta
+    k = np.array([[0.0, -uz, uy], [uz, 0.0, -ux], [-uy, ux, 0.0]], dtype=np.float64)
+    return np.eye(3, dtype=np.float64) + math.sin(theta) * k + (1.0 - math.cos(theta)) * (k @ k)
 
 
 def quat_wxyz_to_matrix(q: Sequence[float] | np.ndarray) -> np.ndarray:
@@ -109,6 +129,43 @@ def matrix_to_quat_wxyz(rot: np.ndarray) -> np.ndarray:
     return q
 
 
+def rotation_angle_deg_between(rot_a: np.ndarray, rot_b: np.ndarray) -> float:
+    """Shortest geodesic angular distance [deg] in SO(3), immune to Euler wraparound and gimbal lock."""
+    qa = matrix_to_quat_wxyz(rot_a)
+    qb = matrix_to_quat_wxyz(rot_b)
+    dot = abs(float(np.clip(np.dot(qa, qb), -1.0, 1.0)))
+    return math.degrees(2.0 * math.acos(min(1.0, dot)))
+
+
+def quat_slerp_wxyz(q0_wxyz: Sequence[float] | np.ndarray, q1_wxyz: Sequence[float] | np.ndarray, alpha: float) -> np.ndarray:
+    """Shortest-arc spherical linear interpolation (SLERP) on unit quaternions [w, x, y, z]."""
+    t = float(np.clip(alpha, 0.0, 1.0))
+    q0 = np.asarray(q0_wxyz, dtype=np.float64).reshape(4)
+    q1 = np.asarray(q1_wxyz, dtype=np.float64).reshape(4)
+    q0 = q0 / np.linalg.norm(q0)
+    q1 = q1 / np.linalg.norm(q1)
+
+    dot = float(np.dot(q0, q1))
+    if dot < 0.0:
+        q1 = -q1
+        dot = -dot
+
+    if dot > 0.99995:
+        out = (1.0 - t) * q0 + t * q1
+        out /= np.linalg.norm(out)
+    else:
+        theta_0 = math.acos(min(1.0, max(-1.0, dot)))
+        sin_0 = math.sin(theta_0)
+        w0 = math.sin((1.0 - t) * theta_0) / sin_0
+        w1 = math.sin(t * theta_0) / sin_0
+        out = w0 * q0 + w1 * q1
+        out /= np.linalg.norm(out)
+
+    if out[0] < 0.0:
+        out = -out
+    return out
+
+
 def pose_zyz_to_se3(pose_m_zyz_deg: Sequence[float]) -> np.ndarray:
     """Convert `[x, y, z, A, B, C]` ([m], intrinsic ZYZ [deg]) into a 4x4 SE(3) matrix."""
     if len(pose_m_zyz_deg) != 6:
@@ -133,4 +190,16 @@ def se3_inverse(se3: np.ndarray) -> np.ndarray:
     out = np.eye(4, dtype=np.float64)
     out[:3, :3] = r_inv
     out[:3, 3] = -(r_inv @ t[:3, 3])
+    return out
+
+
+def se3_interpolate(se3_start: np.ndarray, se3_end: np.ndarray, alpha: float) -> np.ndarray:
+    """Interpolate position linearly and orientation via SLERP in SE(3) (ADR-002 Gate 5-A)."""
+    t = float(np.clip(alpha, 0.0, 1.0))
+    t0 = np.asarray(se3_start, dtype=np.float64)
+    t1 = np.asarray(se3_end, dtype=np.float64)
+    q = quat_slerp_wxyz(matrix_to_quat_wxyz(t0[:3, :3]), matrix_to_quat_wxyz(t1[:3, :3]), t)
+    out = np.eye(4, dtype=np.float64)
+    out[:3, :3] = quat_wxyz_to_matrix(q)
+    out[:3, 3] = (1.0 - t) * t0[:3, 3] + t * t1[:3, 3]
     return out

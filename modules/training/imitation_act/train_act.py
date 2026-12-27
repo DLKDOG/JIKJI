@@ -39,15 +39,18 @@ class ACTTrainingJob:
     strict_qc: bool = False  # Permissive-first default during early bring-up!
 
     def inspect_dataset(self) -> dict[str, Any]:
-        manifest_path = self.dataset_dir / "manifest.yaml"
+        # ADR-002 Gate 6: Accept both `manifest.json` (standard recorder output) and `manifest.yaml` seamlessly
+        json_path = self.dataset_dir / "manifest.json"
+        yaml_path = self.dataset_dir / "manifest.yaml"
+        manifest_path = json_path if json_path.exists() else yaml_path
         warnings: list[str] = []
         if manifest_path.exists():
             raw = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
             _, warnings = parse_micro_seed_manifest(raw, strict=self.strict_qc)
         else:
-            warnings.append(f"No manifest.yaml at {manifest_path} (permissive raw mode allowed).")
+            warnings.append(f"No manifest.json/yaml in {self.dataset_dir} (permissive raw mode allowed).")
             if self.strict_qc:
-                raise FileNotFoundError(f"Strict QC requires manifest.yaml at {manifest_path}")
+                raise FileNotFoundError(f"Strict QC requires manifest.json or manifest.yaml in {self.dataset_dir}")
         return {
             "subskill_id": self.spec.subskill_id.value,
             "stem_name": self.spec.stem_name,

@@ -5,31 +5,104 @@
   <title>JIKJI Mission Control V1.0</title>
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 24px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .statusbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+    .badge { background: #1e293b; border: 1px solid #475569; border-radius: 999px; padding: 6px 14px; font-size: 0.9rem; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; }
     .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; }
-    button { background: #2563eb; color: #fff; border: none; border-radius: 8px; padding: 10px 14px; margin: 4px; cursor: pointer; }
-    .confirm-btn { background: #16a34a; font-size: 1.05rem; font-weight: 700; width: 100%; padding: 14px; }
+    button { background: #2563eb; color: #fff; border: none; border-radius: 8px; padding: 10px 14px; margin: 4px 0; cursor: pointer; width: 100%; text-align: left; font-weight: 600; }
+    button:hover { background: #1d4ed8; }
+    .confirm-btn { background: #16a34a; font-size: 1.05rem; font-weight: 700; text-align: center; padding: 14px; }
+    .confirm-btn:disabled { background: #475569; cursor: not-allowed; }
+    input, select { background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 8px 10px; width: 100%; box-sizing: border-box; margin-bottom: 8px; }
+    table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 8px; }
+    th, td { border-bottom: 1px solid #334155; padding: 6px; text-align: left; }
+    pre { background: #0f172a; padding: 10px; border-radius: 6px; font-size: 0.8rem; overflow-x: auto; }
   </style>
 </head>
 <body>
   <h1>JIKJI Mission Control — 컬러 레이저 복합기 자율 관리 관제탑 (V1.0)</h1>
+  <div class="statusbar">
+    <span class="badge" id="b-ros2">ROS 2: 확인 중</span>
+    <span class="badge" id="b-vllm">Qwen3-VL: 확인 중</span>
+    <span class="badge" id="b-task">Active Task: IDLE</span>
+    <span class="badge" id="b-mutex">Front 3-Zone Mutex: UNLOCKED</span>
+    <span class="badge" id="b-zoneh">Zone H Safety: CLEAR</span>
+  </div>
+
   <div class="grid">
     <div class="card">
       <h2>모드 A · 4대 Core Task 원클릭 실행 (vLLM 무관 100% 동작)</h2>
-      <button>Task 1 · 배지 출력물 수거 (Zone C -> Zone R)</button>
-      <button>Task 2 · ADF 원고 투입 및 복사</button>
-      <button>Task 3 · 토너 인출 · 전자저울 계량 · 재장착</button>
-      <button>Task 4 · 하단 급지 카세트 협업 보충</button>
+      <button onclick="dispatchModeA('TASK_1_EJECT')">Task 1 · 배지 출력물 수거 (Zone C → Zone R)</button>
+      <button onclick="dispatchModeA('TASK_2_ADF_COPY')">Task 2 · 상단 ADF 원고 투입 및 복사</button>
+      <label for="toner-slot">Task 3 토너 슬롯 선택:</label>
+      <select id="toner-slot">
+        <option value="K">K (블랙)</option>
+        <option value="C">C (시안)</option>
+        <option value="M">M (마젠타)</option>
+        <option value="Y">Y (옐로)</option>
+      </select>
+      <button onclick="dispatchToner()">Task 3 · 토너 인출 · 전자저울 계량 · 재장착</button>
+      <button onclick="dispatchModeA('TASK_4_CASSETTE_COLLAB')">Task 4 · 하단 급지 카세트 협업 보충</button>
     </div>
+
     <div class="card">
-      <h2>Task 4 · Zone H 이중 확인 하드웨어 인터락</h2>
-      <p>작업자 보충 완료 버튼 + Zone H 연속 2.0초 CLEAR + 용지 적재 확인 시에만 S4 재장착이 승인됩니다.</p>
-      <button class="confirm-btn">[용지 보충 완료] (Operator Confirm)</button>
+      <h2>모드 B/C · Qwen3-VL 한국어 자연어 작업 지시</h2>
+      <input id="nl-input" type="text" placeholder="예: ADF 복사하고 시안 토너 무게도 측정해줘" />
+      <button style="text-align:center;" onclick="dispatchModeB()">자연어 디스패치 전송</button>
+
+      <h2 style="margin-top:18px;">Task 4 · Zone H 이중 확인 하드웨어 인터락</h2>
+      <p id="t4-info">S2 대기 진입 시 하위 Robot Runtime이 발급한 s2_latch_token이 활성화됩니다.</p>
+      <button id="confirm-btn" class="confirm-btn" onclick="confirmTask4()">[용지 보충 완료] (Operator Confirm)</button>
+      <pre id="action-log">명령 대기 중...</pre>
     </div>
+
     <div class="card">
       <h2>Task 3-C · 4색(K/C/M/Y) 토너 무게 및 잔량 DB</h2>
       <p>REINSERT_OK (&gt;=20%) | LOW_TONER_ALERT (15~20%) | REPLACE_RECOMMENDED (&lt;15%)</p>
+      <table>
+        <thead>
+          <tr><th>시각</th><th>슬롯</th><th>무게(g)</th><th>잔량(%)</th><th>판정</th></tr>
+        </thead>
+        <tbody id="toner-tbody"></tbody>
+      </table>
     </div>
   </div>
+
+  <script>
+    let latestS2Token = null;
+
+    function renderState(st) {
+      document.getElementById('b-ros2').textContent = `ROS 2: ${st.ros2_bridge_active ? 'ONLINE' : 'STANDALONE'}`;
+      document.getElementById('b-vllm').textContent = `Qwen3-VL: ${st.vllm_online ? 'ONLINE' : 'OFFLINE (Mode A OK)'}`;
+      const rt = st.runtime || {};
+      document.getElementById('b-task').textContent = `Active: ${rt.active_task || 'IDLE'} (${rt.active_subskill || 'NONE'})`;
+      document.getElementById('b-mutex').textContent = `Mutex: ${rt.front_mutex_owner || 'UNLOCKED'}`;
+      document.getElementById('b-zoneh').textContent = `Zone H: ${st.zone_h_status || 'CLEAR'}`;
+      latestS2Token = st.active_s2_token || null;
+      document.getElementById('t4-info').textContent =
+        `State: ${rt.task4_state || 'IDLE'} | Token: ${latestS2Token || 'NONE'} | Clear: ${rt.continuous_clear_sec || 0}s`;
+
+      const tbody = document.getElementById('toner-tbody');
+      tbody.innerHTML = (st.recent_toner_records || []).map(r =>
+        `<tr><td>${r.timestamp}</td><td>${r.toner_slot}</td><td>${r.vision_ocr_weight_g}</td><td>${r.estimated_remaining_pct}%</td><td>${r.decision}</td></tr>`
+      ).join('');
+    }
+
+    async function postJson(url, body) {
+      const res = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+      const data = await res.json();
+      document.getElementById('action-log').textContent = JSON.stringify(data, null, 2);
+      return data;
+    }
+
+    function dispatchModeA(taskCode, parameters = {}) { return postJson('/api/dispatch', { mode: 'A', task_code: taskCode, parameters }); }
+    function dispatchToner() { return dispatchModeA('TASK_3_TONER_WEIGH', { toner_slot: document.getElementById('toner-slot').value }); }
+    function dispatchModeB() { return postJson('/api/dispatch', { mode: 'B', utterance: document.getElementById('nl-input').value }); }
+    function confirmTask4() { return postJson('/api/operator_confirm', { s2_latch_token: latestS2Token }); }
+
+    const es = new EventSource('/api/events');
+    es.onmessage = (ev) => renderState(JSON.parse(ev.data));
+    es.onerror = () => fetch('/api/state').then(r => r.json()).then(renderState);
+  </script>
 </body>
 </html>
