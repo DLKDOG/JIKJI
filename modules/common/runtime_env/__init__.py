@@ -1,0 +1,24 @@
+"""Container-Ready, Bare-Metal Native path & `host x mode` configuration resolver."""
+from __future__ import annotations
+
+from modules.common.runtime_env.resolver import (
+    PROJECT_ROOT,
+    RuntimeContext,
+    deep_merge_dicts,
+    load_runtime_config,
+    resolve_artifacts_dir,
+    resolve_data_root,
+    resolve_project_path,
+    resolve_vllm_url,
+)
+
+__all__ = [
+    "PROJECT_ROOT",
+    "RuntimeContext",
+    "deep_merge_dicts",
+    "load_runtime_config",
+    "resolve_artifacts_dir",
+    "resolve_data_root",
+    "resolve_project_path",
+    "resolve_vllm_url",
+]

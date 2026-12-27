@@ -1,0 +1,4 @@
+# Core host requirements for pure-Python contracts, config resolution, and architecture tests
+numpy>=1.26
+pyyaml>=6.0
+pytest>=7.4

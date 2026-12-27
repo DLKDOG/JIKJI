@@ -1,0 +1,111 @@
+# JIKJI V1.0 Workcell Common Configuration (Host- & Mode-Agnostic SSOT)
+# Coordinate Frame: Doosan E0509 Robot Base Frame [m] (+X forward main deck, +Y left, -Y right, +Z up),
+# Orientation: Doosan intrinsic ZYZ Euler [deg] ([x, y, z, A, B, C]).
+schema_version: "1.0"
+project:
+  name: "team6_JIKJI"
+  target_device: "color_laser_mfp"
+  robot_model: "doosan_e0509_single_arm"
+  gripper_model: "robotis_rh_p12_rn_silicone_pad"
+
+workspace:
+  x: [-0.20, 0.90]
+  y: [-0.70, 0.70]
+  z: [-0.015, 0.75]
+  table_top_z: 0.000
+
+home_pose: [0.220, 0.000, 0.360, 0.0, 180.0, 0.0]
+t_settle_default_sec: 0.40
+
+zones:
+  Zone_C:
+    description: "우측 전방 상향 단상(+10~15cm) 컬러 레이저 복합기 (전면 +Y 내향 90도 배치)"
+    x_range_m: [0.45, 0.85]
+    y_range_m: [-0.65, -0.30]
+    riser_dz_m: 0.125
+    front_mutex_regions: ["OUTPUT_BIN", "FRONT_TONER_BAY", "LOWER_CASSETTE"]
+  Zone_R:
+    description: "우측 근접 보조 테이블 후방 경사형(10~15도 웨지) 전면 개방(+Y 향) A4 빈 박스"
+    x_range_m: [0.10, 0.40]
+    y_range_m: [-0.55, -0.30]
+    backward_tilt_deg: 12.0
+    floor_plane_normal_base: [-0.2079, 0.0, 0.9781]
+    floor_plane_d_m: -0.045
+  Zone_L:
+    description: "좌측 보조 테이블 라이저 단상 외부 디지털 전자저울 (+X 수평 짐판 / -X 베이스 향 파란색 LCD)"
+    x_range_m: [0.20, 0.45]
+    y_range_m: [0.30, 0.50]
+    scale_settle_after_release_sec: 1.50
+  Zone_H:
+    description: "전방 중앙 알루미늄 메인 데크 카세트 +Y 인출 거치 및 +X 최전방 작업자 협업 급지 구역"
+    x_range_m: [0.45, 0.85]
+    y_range_m: [-0.15, 0.20]
+    clear_debounce_sec: 2.00
+  Zone_G:
+    description: "좌측 외곽 상부(1.1~1.4m) 폴 스탠드 RealSense D555 PoE 광역 직교 관제 구역"
+    x_range_m: [0.35, 0.65]
+    y_range_m: [0.65, 0.95]
+    mount_height_m: 1.25
+
+tool_payload_profiles:
+  empty_gripper_dual_cam:
+    mass_kg: 0.860
+    com_flange_m: [0.012, -0.008, 0.095]
+  holding_toner_cartridge:
+    mass_kg: 1.340
+    com_flange_m: [0.010, -0.006, 0.135]
+  holding_loaded_cassette:
+    mass_kg: 1.660
+    com_flange_m: [0.015, -0.005, 0.160]
+
+standard_tcps:
+  tcp_gripper:
+    pose_flange_xyzrpy_m_rad: [0.0, 0.0, 0.198, 0.0, 0.0, 0.0]
+  tcp_pointer:
+    pose_flange_xyzrpy_m_rad: [0.0, 0.0, 0.245, 0.0, 0.0, 0.0]
+
+collision_spheres_link6:
+  - {name: "d455f_center", center_m: [-0.045, 0.000, 0.048], radius_m: 0.038}
+  - {name: "d455f_left",   center_m: [-0.045, 0.045, 0.048], radius_m: 0.032}
+  - {name: "d455f_right",  center_m: [-0.045, -0.045, 0.048], radius_m: 0.032}
+  - {name: "d405_housing", center_m: [0.052, 0.000, 0.105], radius_m: 0.034}
+  - {name: "rh_p12_body",  center_m: [0.000, 0.000, 0.110], radius_m: 0.052}
+
+safety:
+  control_rate_hz: 50
+  interp_step_m: 0.001
+  h_min_m: 0.003
+  min_flange_radius_m: 0.180
+  flange_keepout_z_max_m: 0.120
+  min_sphere_clearance_cutoff_m: 0.008
+  max_linear_delta_per_step_m: 0.0025
+  max_angular_delta_per_step_deg: 1.0
+  max_tcp_speed_mps: 0.20
+  max_contact_speed_mps: 0.035
+  contact_z_band_m: 0.030
+  abort_immediately_on_human_present: true
+  subskill_force_limits_newton:
+    "1-A": 8.0
+    "1-C": 10.0
+    "2-A": 10.0
+    "2-C": 12.0
+    "3-B": 22.0
+    "3-D": 20.0
+    "4-B": 28.0
+
+toner_inventory_policy:
+  valid_weight_window_g: [350.0, 550.0]
+  voting_frames: 5
+  voting_min_consensus: 4
+  voting_tolerance_g: 1.0
+  thresholds_pct:
+    reinsert_ok_min: 20.0
+    low_toner_alert_min: 15.0
+  reference_weights_g:
+    K: {empty_g: 420.0, full_g: 480.0}
+    C: {empty_g: 418.0, full_g: 478.0}
+    M: {empty_g: 418.0, full_g: 478.0}
+    Y: {empty_g: 418.0, full_g: 478.0}
+
+data_integrity:
+  qc_mode: "permissive"   # Early dev default: warn_only (strict=False). Switch to "strict" ONLY with explicit user agreement.

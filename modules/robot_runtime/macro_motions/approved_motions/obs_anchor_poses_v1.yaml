@@ -1,0 +1,55 @@
+# JIKJI V1.0 — 12 Standard Observation & Anchor Poses (`curated_pool` -> `approved_motions`)
+# Units: Doosan E0509 Base Frame `[x_m, y_m, z_m, A_deg, B_deg, C_deg]`
+schema_version: "1.0"
+target_device: "color_laser_mfp"
+arrival_tolerance_mm: 10.0
+
+poses:
+  HOME_SAFE:
+    pose_m_zyz_deg: [0.220, 0.000, 0.360, 0.0, 180.0, 0.0]
+    t_settle_sec: 0.30
+    mutex_region: null
+  REF_ARUCO_BASE:
+    pose_m_zyz_deg: [0.280, 0.000, 0.320, 0.0, 180.0, 0.0]
+    t_settle_sec: 0.40
+    mutex_region: null
+  OBS_OUTPUT_OBLIQUE:
+    pose_m_zyz_deg: [0.580, -0.320, 0.310, -65.0, 155.0, 0.0]
+    t_settle_sec: 0.40
+    mutex_region: "OUTPUT_BIN"
+  OBS_EMPTY_BOX:
+    pose_m_zyz_deg: [0.250, -0.400, 0.290, -90.0, 175.0, 0.0]
+    t_settle_sec: 0.35
+    mutex_region: null
+  OBS_ADF_TOP:
+    pose_m_zyz_deg: [0.630, -0.350, 0.430, -90.0, 170.0, 0.0]
+    t_settle_sec: 0.40
+    mutex_region: "OUTPUT_BIN"
+  OBS_CONTROL_PANEL:
+    pose_m_zyz_deg: [0.520, -0.330, 0.360, -90.0, 165.0, 0.0]
+    t_settle_sec: 0.40
+    mutex_region: "OUTPUT_BIN"
+  OBS_TONER_WIDE:
+    pose_m_zyz_deg: [0.620, -0.180, 0.280, -90.0, 120.0, 0.0]
+    t_settle_sec: 0.45
+    mutex_region: "FRONT_TONER_BAY"
+  OBS_TONER_CLOSE:
+    pose_m_zyz_deg: [0.620, -0.250, 0.255, -90.0, 110.0, 0.0]
+    t_settle_sec: 0.45
+    mutex_region: "FRONT_TONER_BAY"
+  OBS_SCALE_DROP:
+    pose_m_zyz_deg: [0.320, 0.390, 0.210, 90.0, 180.0, 0.0]
+    t_settle_sec: 1.50
+    mutex_region: null
+  OBS_SCALE_LCD:
+    pose_m_zyz_deg: [0.190, 0.390, 0.195, 0.0, 135.0, 0.0]
+    t_settle_sec: 0.50
+    mutex_region: null
+  OBS_INPUT_SLOT:
+    pose_m_zyz_deg: [0.620, -0.230, 0.165, -90.0, 175.0, 0.0]
+    t_settle_sec: 0.45
+    mutex_region: "LOWER_CASSETTE"
+  OBS_ZONE_H_STAGE:
+    pose_m_zyz_deg: [0.580, 0.020, 0.165, 0.0, 180.0, 0.0]
+    t_settle_sec: 0.40
+    mutex_region: null

@@ -1,0 +1,22 @@
+# JIKJI V1.0 — Pinpoint Multimodal LoRA Configuration for Official Standard Local VLM (`Qwen3-VL`)
+# Strategy 04 Sec 9.3: Pure BF16 LoRA (ViT frozen, Projector + LLM tuned) -> Static FP16 merge (zero quantization loss).
+base_model: "Qwen/Qwen3-VL-4B-Instruct"
+fallback_awq_base: "Qwen/Qwen3-VL-8B-Instruct-AWQ"
+optional_future_review_models:
+  - "Qwen/Qwen4-35B-A3B"   # [Option] Evaluate only on spare schedule if benchmark delta warrants
+
+freeze_vision_tower: true
+train_mm_projector: true
+lora_target_modules: ["q_proj", "k_proj", "v_proj", "o_proj", "gate_proj", "up_proj", "down_proj"]
+lora_rank: 16
+lora_alpha: 32
+lora_dropout: 0.05
+compute_dtype: "bfloat16"
+merged_export_dtype: "float16"
+num_train_epochs: 3
+learning_rate: 1.5e-4
+max_seq_len: 4096
+dataset_mix:
+  scale_lcd_ocr: 0.35
+  korean_dispatch_json: 0.40
+  visual_exception_advisory: 0.25

@@ -1,0 +1,18 @@
+# Jetson AGX Orin 64GB L4T vLLM Cognitive Service Container (Zero ROS 2 Dependency, 0.40 Unified Memory Cap)
+# Official Standard Model: Qwen/Qwen3-VL-4B-Instruct (Pure FP16 merged) or Qwen/Qwen3-VL-8B-Instruct-AWQ
+FROM nvcr.io/nvidia/l4t-pytorch:r36.4.0-pth2.5-py3
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    JIKJI_HOST=jetson_orin \
+    JIKJI_ARTIFACTS_DIR=/workspace/team6_JIKJI/artifacts
+
+WORKDIR /workspace/team6_JIKJI
+COPY config/ ./config/
+COPY modules/__init__.py ./modules/__init__.py
+COPY modules/common/ ./modules/common/
+COPY modules/vllm_service/ ./modules/vllm_service/
+
+ENV PYTHONPATH=/workspace/team6_JIKJI
+EXPOSE 8000
+CMD ["/usr/bin/python3", "-m", "modules.vllm_service.api_server.app", "--host", "0.0.0.0", "--port", "8000"]

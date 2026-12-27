@@ -1,0 +1,53 @@
+# Mode Profile: Physical Workcell Hardware (Doosan E0509 + ROBOTIS RH-P12-RN + RealSense D405/D455f/D555)
+mode_id: "real"
+calib_yaml: "config/calib_real.yaml"
+
+robot:
+  namespace: "dsr01"
+  model: "e0509"
+  tcp_name: "tcp_gripper"
+  tcp_offset_z_m: 0.198
+  vel_scale: 1.0
+  acc_ratio: 2.0
+  rot_vel_degps: 45.0
+
+gripper_hw:
+  transport: "flange_ros2"   # "flange_ros2" or "usb_u2d2"
+  stroke_range_mm: [0.0, 109.0]
+  max_tick: 740
+  open_tick: 0
+  close_tick: 700
+  paper_pinch_current_ma: 210
+  toner_hold_current_ma: 520
+  cassette_hold_current_ma: 650
+  baudrate: 4000000
+  dxl_id: 1
+
+cameras:
+  d405_gripper:
+    ros_namespace: "/jikji/d405"
+    width: 848
+    height: 480
+    fps: 30
+    align_depth: true
+    max_exposure_us: 9000
+    white_balance_k: 4700
+    working_range_m: [0.07, 0.50]
+  d455f_wrist:
+    ros_namespace: "/jikji/d455f"
+    width: 1280
+    height: 720
+    fps: 30
+    align_depth: true
+    emitter_enabled: 1       # Mandatory ON indoors due to 750nm IR-Pass filter!
+    max_exposure_us: 10000
+    white_balance_k: 4700
+    min_valid_z_m: 0.52
+  d555_zone_g:
+    transport: "poe_safedds_fastdds"
+    topic_prefix: "/realsense/D555"
+    qos_reliability: "BEST_EFFORT"
+    on_camera_people_detection: true
+
+perception_backend: "trt_student"   # Swap with "aruco_stub" during W1~W2 bring-up
+hardware_adapter: "hardware_real"

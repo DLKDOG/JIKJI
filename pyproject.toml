@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "team6-jikji"
+version = "1.0.0"
+description = "Team 6 JIKJI 7-Module Orthogonal Architecture for Autonomous Color Laser MFP Management."
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "numpy>=1.26",
+    "pyyaml>=6.0",
+]
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["modules*", "tools*"]
+
+[tool.pytest.ini_options]
+pythonpath = [".", "modules/training/residual_rl/jikji_isaaclab/src"]
+testpaths = ["tests"]
+addopts = "-ra"
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+exclude = ["artifacts", ".ros2_src", ".git", "__pycache__"]

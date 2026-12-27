@@ -1,0 +1,8 @@
+# Sub-Skill 3-D (`subskill_3D_toner_insert`) +-5mm Tapered Rail Residual RL Config
+task_id: "Jikji-E0509-MicroResidual-3D-v0"
+subskill_id: "3-D"
+anchor_pose_id: "OBS_TONER_CLOSE"
+residual_alpha: 0.30
+force_cutoff_n: 20.0
+expose_privileged_dr_to_actor: false
+curriculum_stages: [1, 2, 3]

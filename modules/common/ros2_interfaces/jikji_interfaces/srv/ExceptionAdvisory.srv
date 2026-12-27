@@ -1,0 +1,12 @@
+# Asynchronous Exception Advisory (`Tier 2 FSM -> Control Tower <-> HTTP vLLM Service`)
+string dispatch_id
+string active_task
+string trigger_zone
+string trigger_reason
+string camera_source
+string roi_image_path
+---
+string advisory_decision        # PROCEED | WAIT | STOP
+string recommended_fsm_action
+string operator_ui_message
+string applied_frozen_rule_id

@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>JIKJI Mission Control V1.0</title>
+  <style>
+    body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 24px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 16px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 10px; padding: 16px; }
+    button { background: #2563eb; color: #fff; border: none; border-radius: 8px; padding: 10px 14px; margin: 4px; cursor: pointer; }
+    .confirm-btn { background: #16a34a; font-size: 1.05rem; font-weight: 700; width: 100%; padding: 14px; }
+  </style>
+</head>
+<body>
+  <h1>JIKJI Mission Control — 컬러 레이저 복합기 자율 관리 관제탑 (V1.0)</h1>
+  <div class="grid">
+    <div class="card">
+      <h2>모드 A · 4대 Core Task 원클릭 실행 (vLLM 무관 100% 동작)</h2>
+      <button>Task 1 · 배지 출력물 수거 (Zone C -> Zone R)</button>
+      <button>Task 2 · ADF 원고 투입 및 복사</button>
+      <button>Task 3 · 토너 인출 · 전자저울 계량 · 재장착</button>
+      <button>Task 4 · 하단 급지 카세트 협업 보충</button>
+    </div>
+    <div class="card">
+      <h2>Task 4 · Zone H 이중 확인 하드웨어 인터락</h2>
+      <p>작업자 보충 완료 버튼 + Zone H 연속 2.0초 CLEAR + 용지 적재 확인 시에만 S4 재장착이 승인됩니다.</p>
+      <button class="confirm-btn">[용지 보충 완료] (Operator Confirm)</button>
+    </div>
+    <div class="card">
+      <h2>Task 3-C · 4색(K/C/M/Y) 토너 무게 및 잔량 DB</h2>
+      <p>REINSERT_OK (&gt;=20%) | LOW_TONER_ALERT (15~20%) | REPLACE_RECOMMENDED (&lt;15%)</p>
+    </div>
+  </div>
+</body>
+</html>

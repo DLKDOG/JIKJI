@@ -1,0 +1,83 @@
+#!/usr/bin/env python3
+"""Validate doc links first, then idempotently upload/update finalized ADRs in `decisions/` to Google Drive."""
+from __future__ import annotations
+
+import argparse
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+from check_doc_links import audit_docs
+
+DEFAULT_DRIVE_ROOT_ID = "1qY1HSlmbU9dcGCbW-8uZxM3kl1xJb6sX"
+FOLDER_MIME = "application/vnd.google-apps.folder"
+
+
+def _ls_dir(folder_id: str) -> list[dict]:
+    out = subprocess.check_output(["gdrive", "readonly", "ls", folder_id, "--max", "0", "--json"], text=True)
+    data = json.loads(out)
+    return (data.get("files", []) if isinstance(data, dict) else data) or []
+
+
+def _ensure_folder(parent_id: str, name: str) -> str:
+    for item in _ls_dir(parent_id):
+        if item["name"] == name and item.get("mimeType") == FOLDER_MIME:
+            return item["id"]
+    subprocess.check_call(["gdrive", "mutate", "mkdir", name, "--parent", parent_id])
+    for item in _ls_dir(parent_id):
+        if item["name"] == name and item.get("mimeType") == FOLDER_MIME:
+            return item["id"]
+    raise RuntimeError(f"Failed to locate created Google Drive folder: {name}")
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Verify doc links and push finalized ADR files to Google Drive.")
+    parser.add_argument("--drive-id", default=DEFAULT_DRIVE_ROOT_ID, help="Google Drive root folder ID")
+    parser.add_argument(
+        "--docs-dir",
+        type=Path,
+        default=Path(__file__).resolve().parents[1] / "docs",
+        help="Local docs root directory",
+    )
+    args = parser.parse_args()
+
+    broken, nfd = audit_docs(args.docs_dir)
+    if nfd:
+        print(f"[ERROR] Found non-NFC paths in docs/: {nfd}", file=sys.stderr)
+        return 1
+    if broken:
+        print("[ERROR] Broken relative links detected; fix before pushing ADRs to Google Drive:", file=sys.stderr)
+        for b in broken:
+            print(f"  - {b}", file=sys.stderr)
+        return 1
+
+    decisions_dir = args.docs_dir / "00_폴더구조_및_코드아키텍처" / "V1.0" / "decisions"
+    if not decisions_dir.is_dir():
+        print(f"[ERROR] Decisions directory not found: {decisions_dir}", file=sys.stderr)
+        return 1
+
+    f00_id = _ensure_folder(args.drive_id, "00_폴더구조_및_코드아키텍처")
+    v1_id = _ensure_folder(f00_id, "V1.0")
+    dec_id = _ensure_folder(v1_id, "decisions")
+
+    existing = {it["name"]: it["id"] for it in _ls_dir(dec_id) if it.get("mimeType") != FOLDER_MIME}
+    for md_file in sorted(decisions_dir.glob("*.md")):
+        if md_file.name in existing:
+            fid = existing[md_file.name]
+            subprocess.check_call(
+                ["gdrive", "mutate", "update", fid, str(md_file), "--mime-type", "text/markdown"]
+            )
+            print(f"[UPDATED] {md_file.name} (ID: {fid})")
+        else:
+            subprocess.check_call(
+                ["gdrive", "mutate", "upload", str(md_file), "--parent", dec_id, "--mime-type", "text/markdown"]
+            )
+            print(f"[UPLOADED] {md_file.name}")
+
+    print("[OK] All finalized ADR files synced to Google Drive 00_폴더구조_및_코드아키텍처/V1.0/decisions/")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

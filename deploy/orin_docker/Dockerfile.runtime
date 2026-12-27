@@ -1,0 +1,28 @@
+# Jetson AGX Orin 64GB (JetPack 6.2+ / L4T Ubuntu 24.04 + ROS 2 Jazzy) Runtime + Control Tower Container
+# Zero Python source changes (`Container-Ready, Bare-Metal Native`); excludes `data`, `simulation`, `training`.
+FROM ros:jazzy-ros-base
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    PYTHONUNBUFFERED=1 \
+    JIKJI_HOST=jetson_orin \
+    JIKJI_MODE=real \
+    JIKJI_ARTIFACTS_DIR=/workspace/team6_JIKJI/artifacts \
+    VLLM_URL=http://127.0.0.1:8000
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    python3-numpy \
+    python3-yaml \
+    sqlite3 \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /workspace/team6_JIKJI
+COPY pyproject.toml README.md ./
+COPY config/ ./config/
+COPY modules/__init__.py ./modules/__init__.py
+COPY modules/common/ ./modules/common/
+COPY modules/robot_runtime/ ./modules/robot_runtime/
+COPY modules/control_tower/ ./modules/control_tower/
+COPY scripts/ ./scripts/
+
+ENV PYTHONPATH=/workspace/team6_JIKJI
+CMD ["/usr/bin/python3", "-m", "modules.control_tower.web_ui.backend_fastapi", "--host", "0.0.0.0", "--port", "8088"]

@@ -1,0 +1,22 @@
+# Settle-gated Perception Measurement & Anchor Zero-Reset (`/perception/measure`)
+string mode                     # LOCATE | POSE_KEYPOINT | EDGE_PAPER | BOX_Z_STACK | ANCHOR_RESET | SCALE_OCR
+string target_class
+string target_subskill_id
+string toner_color
+---
+string status                   # OK | LOW_CONFIDENCE | OCCLUDED | NOT_FOUND | VALIDATION_FAILED
+string scene_status             # CLEAR | HUMAN_PRESENT | SCENE_BLOCKED | UNKNOWN_OBJECT_PRESENT
+string zone_id
+float64[6] pose_base
+float64[6] seam_delta_6d
+float64[3] surface_normal_3d
+float64 z_stack_mm
+bool can_pinch
+string tray_paper_state         # empty | has_paper
+float64 vision_ocr_weight_g
+float64 confidence
+string source_tag
+string camera_id
+---
+string phase
+float64 settle_elapsed_s

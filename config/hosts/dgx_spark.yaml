@@ -1,0 +1,35 @@
+# Host Profile: NVIDIA DGX Spark (128GB Unified Memory, aarch64, Ubuntu 24.04, ROS 2 Jazzy)
+# Supports Step 0 (Production/Training), Step 1 (mode=sim), and Step 2 (mode=real 1st Sim-to-Real with DGX local vLLM).
+host_id: "dgx_spark"
+deployment_runtime: "bare_metal_native"
+
+paths:
+  trt_cache_subdir: "models/trt_cache/dgx_spark"
+  releases_subdir: "models/releases"
+  toner_db_subdir: "toner_db"
+  logs_subdir: "logs"
+
+vllm_service:
+  launcher: "bare_metal_venv"
+  endpoint_url: "http://127.0.0.1:8000"
+  model_id: "Qwen/Qwen3-VL-4B-Instruct"      # Official standard (or Qwen/Qwen3-VL-8B-Instruct-AWQ)
+  optional_challenger_models:
+    - "Qwen/Qwen4-35B-A3B"                   # [Option] Compare on spare schedule after Gate 2
+    - "nvidia/Cosmos-Reason2-2B"
+  dtype: "float16"
+  gpu_memory_utilization: 0.40
+  max_model_len: 4096
+  max_num_seqs: 1
+  enforce_eager: true
+
+control_tower:
+  web_host: "0.0.0.0"
+  web_port: 8088
+  status_stream_hz: 10.0
+
+hardware_ports:
+  doosan_ip: "192.168.137.100"
+  rh_p12_usb_port: "/dev/ttyUSB0"
+  d405_usb_bus_hint: "usb3_controller_1"
+  d455f_usb_bus_hint: "usb3_controller_2"
+  d555_poe_interface: "eth_poe0"

@@ -1,0 +1,42 @@
+# Host Profile: NVIDIA Jetson AGX Orin 64GB (Unified 64GB RAM, Ampere SM 8.7, JetPack 6.2+)
+# Supports Step 3 (Final Edge Deployment via deploy/orin_docker/ with zero Python source changes).
+host_id: "jetson_orin"
+deployment_runtime: "orin_docker_container"
+
+paths:
+  trt_cache_subdir: "models/trt_cache/jetson_orin"
+  releases_subdir: "models/releases"
+  toner_db_subdir: "toner_db"
+  logs_subdir: "logs"
+
+orin_resource_budget_gb:
+  os_ros2_dds: 8.0
+  camera_dma_buffers: 3.5
+  perception_trt_fp16: 5.5
+  micro_skills_trt_fp16: 2.0
+  vllm_service_hard_cap: 25.6
+  min_safety_headroom: 10.0
+  swap_allowed_mb: 0
+
+vllm_service:
+  launcher: "orin_l4t_docker"
+  endpoint_url: "http://127.0.0.1:8000"
+  model_id: "Qwen/Qwen3-VL-4B-Instruct"      # Official standard pure FP16 (~8.8GB weights, <12GB total)
+  dtype: "float16"
+  gpu_memory_utilization: 0.40               # Hard cap <= 25.6GB for zero 50Hz control jitter
+  max_model_len: 4096
+  max_num_seqs: 1
+  enforce_eager: true
+
+control_tower:
+  web_host: "0.0.0.0"
+  web_port: 8088
+  status_stream_hz: 10.0
+
+hardware_ports:
+  doosan_ip: "192.168.137.100"
+  rh_p12_usb_port: "/dev/ttyUSB0"
+  d405_usb_bus_hint: "orin_usb3_host_controller_1"
+  d455f_usb_bus_hint: "orin_usb3_host_controller_2"
+  d555_poe_interface: "eth0"
+  d555_poe_mtu: 9000

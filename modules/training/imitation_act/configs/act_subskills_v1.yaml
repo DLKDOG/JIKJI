@@ -1,0 +1,38 @@
+# JIKJI V1.0 — 7 Contact Mini-Brains ACT (`pi_IL`) Base Policy Configuration
+schema_version: "1.0"
+framework: "lerobot_act"
+temporal_ensemble_decay_m: 0.01
+batch_size: 32
+learning_rate: 1.0e-4
+kl_weight_beta: 10.0
+
+subskills:
+  "1-A":
+    stem_name: "subskill_1A_paper_pinch"
+    obs_mode: "visuomotor_rgbd_224x224x4"
+    chunk_size_k: 20
+    use_paper_edge_assist_flag: true
+  "1-C":
+    stem_name: "subskill_1C_box_zstack"
+    obs_mode: "low_dim_seam_3d_force"
+    chunk_size_k: 20
+  "2-A":
+    stem_name: "subskill_2A_adf_insert"
+    obs_mode: "low_dim_seam_3d_force"
+    chunk_size_k: 20
+  "2-C":
+    stem_name: "subskill_2C_copy_click"
+    obs_mode: "low_dim_seam_3d_force"
+    chunk_size_k: 15
+  "3-B":
+    stem_name: "subskill_3B_toner_extract"
+    obs_mode: "low_dim_seam_3d_force"
+    chunk_size_k: 25
+  "3-D":
+    stem_name: "subskill_3D_toner_insert"
+    obs_mode: "low_dim_seam_3d_force"
+    chunk_size_k: 15
+  "4-B":
+    stem_name: "subskill_4B_cassette_dock"
+    obs_mode: "low_dim_seam_3d_force"
+    chunk_size_k: 20

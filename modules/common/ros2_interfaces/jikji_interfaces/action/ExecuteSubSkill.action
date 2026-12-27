@@ -1,0 +1,11 @@
+# Standalone Sub-Skill Execution Action
+string subskill_id
+string anchor_pose_id
+float64 timeout_s
+---
+bool passed
+string verifier_reason
+float64 elapsed_s
+---
+int32 step_count
+float64 norm_seam_error_m

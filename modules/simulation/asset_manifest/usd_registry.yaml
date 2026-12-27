@@ -1,0 +1,36 @@
+# [Plug A] Shared OpenUSD Asset & Articulated Joint Registry for `modules/training` (Isaac Lab)
+# Referenced by relative file path so `training` and `simulation` have zero Python import coupling.
+schema_version: "1.0"
+target_device: "color_laser_mfp"
+
+usd_assets:
+  mfp_articulated_prop: "modules/simulation/usd/props/color_laser_mfp.usd"
+  collection_box_tilted: "modules/simulation/usd/props/collection_box_tilted_12deg.usd"
+  digital_scale_blue_lcd: "modules/simulation/usd/props/digital_scale_zone_l.usd"
+  robot_e0509_dualcam: "modules/simulation/usd/robots/e0509_rhp12rn_dualcam.usd"
+  full_workcell_5zones: "modules/simulation/usd/scenes/jikji_workcell_5zones.usd"
+
+articulated_mfp_joints:
+  front_cover:
+    joint_name: "revolute_front_cover"
+    type: "revolute"
+    limits_deg: [0.0, 90.0]
+    damping: 0.85
+  toner_slots:
+    joint_names:
+      K: "prismatic_toner_slot_K"
+      C: "prismatic_toner_slot_C"
+      M: "prismatic_toner_slot_M"
+      Y: "prismatic_toner_slot_Y"
+    type: "prismatic"
+    rail_tolerance_mm: 5.0
+    stroke_m: 0.240
+  lower_cassette:
+    joint_name: "prismatic_cassette_tray"
+    type: "prismatic"
+    stroke_m: 0.320
+  copy_button:
+    joint_name: "prismatic_copy_button"
+    type: "prismatic"
+    stroke_m: 0.0025
+    click_peak_force_n: [3.5, 8.0]

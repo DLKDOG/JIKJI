@@ -1,0 +1,78 @@
+"""ACT (`Action Chunking with Transformers`, `K=15~25`) Base Policy Trainer & Temporal Ensembler."""
+from __future__ import annotations
+
+import argparse
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+import numpy as np
+import yaml
+
+from modules.common.contracts.data_manifest import parse_micro_seed_manifest
+from modules.common.contracts.skill_specs import SubSkillSpec, get_subskill_spec
+from modules.common.runtime_env.resolver import resolve_data_root
+
+
+def temporal_ensemble_action(
+    overlapping_predictions: np.ndarray,
+    decay_m: float = 0.01,
+) -> np.ndarray:
+    """Compute exponentially weighted Temporal Ensemble action `sum(w_i * a_i) / sum(w_i)`.
+
+    Args:
+        overlapping_predictions: shape `(num_chunks, action_dim)` ordered oldest -> newest.
+        decay_m: exponential decay factor (`w_i = exp(-m * i)` where `i=0` is oldest).
+    """
+    preds = np.asarray(overlapping_predictions, dtype=np.float64)
+    if preds.ndim != 2 or preds.shape[0] == 0:
+        raise ValueError("overlapping_predictions must have shape (N, action_dim) with N >= 1.")
+    idx = np.arange(preds.shape[0], dtype=np.float64)
+    weights = np.exp(-float(decay_m) * idx)
+    weights /= np.sum(weights)
+    return (weights[:, None] * preds).sum(axis=0)
+
+
+@dataclass
+class ACTTrainingJob:
+    spec: SubSkillSpec
+    dataset_dir: Path
+    strict_qc: bool = False  # Permissive-first default during early bring-up!
+
+    def inspect_dataset(self) -> dict[str, Any]:
+        manifest_path = self.dataset_dir / "manifest.yaml"
+        warnings: list[str] = []
+        if manifest_path.exists():
+            raw = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
+            _, warnings = parse_micro_seed_manifest(raw, strict=self.strict_qc)
+        else:
+            warnings.append(f"No manifest.yaml at {manifest_path} (permissive raw mode allowed).")
+            if self.strict_qc:
+                raise FileNotFoundError(f"Strict QC requires manifest.yaml at {manifest_path}")
+        return {
+            "subskill_id": self.spec.subskill_id.value,
+            "stem_name": self.spec.stem_name,
+            "obs_mode": self.spec.obs_mode.value,
+            "low_dim_obs_size": self.spec.low_dim_obs_size,
+            "action_dim": self.spec.action_dim,
+            "act_chunk_size_k": self.spec.act_chunk_size_k,
+            "dataset_dir": str(self.dataset_dir),
+            "qc_warnings": warnings,
+        }
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Train LeRobot ACT base policy for a JIKJI Contact Mini-Brain.")
+    parser.add_argument("--subskill", default="3-D", help="Sub-skill ID (1-A, 1-C, 2-A, 2-C, 3-B, 3-D, 4-B)")
+    parser.add_argument("--strict-qc", action="store_true", help="Opt-in strict manifest gate (default: permissive)")
+    args = parser.parse_args(argv)
+
+    spec = get_subskill_spec(args.subskill)
+    dataset_dir = resolve_data_root() / "02_training_ready" / "04_robot_micro_lerobot" / spec.stem_name
+    job = ACTTrainingJob(spec=spec, dataset_dir=dataset_dir, strict_qc=args.strict_qc)
+    summary = job.inspect_dataset()
+    print(f"[ACT Trainer] Ready for {spec.stem_name}: {summary}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

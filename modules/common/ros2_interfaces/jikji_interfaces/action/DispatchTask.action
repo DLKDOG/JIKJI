@@ -1,0 +1,12 @@
+# Tier 1 Control Tower -> Tier 2 Local FSM Task Dispatch (`/jikji/tier1/dispatch_task`)
+string dispatch_id
+string command_mode
+string dispatch_json
+---
+bool success
+string final_verifier_summary
+string completed_at_iso
+---
+string active_subskill
+string ps_stage
+float64 progress_ratio

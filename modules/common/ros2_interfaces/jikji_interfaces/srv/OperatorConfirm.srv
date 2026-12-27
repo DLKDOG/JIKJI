@@ -1,0 +1,8 @@
+# Task 4 Explicit Operator Refill Confirmation (`/jikji/mission_control/operator_confirm`)
+string task_id
+string s2_latch_token
+bool operator_refill_confirmed
+builtin_interfaces/Time confirmed_at_stamp
+---
+bool accepted
+string reason
