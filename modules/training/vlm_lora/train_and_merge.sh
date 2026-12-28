@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
 # Pinpoint BF16 LoRA Fine-Tuning & Static FP16 Merge for Qwen/Qwen3-VL-4B-Instruct (DGX Spark only).
-# ADR-005: Stores multi-run LoRA adapter checkpoints & run_lineage.json externally in $JIKJI_DATA_ROOT/03_training_runs/vlm_lora/
-#          and writes ONLY the promoted static FP16 merged model into $JIKJI_ARTIFACTS_DIR/models/releases/vlm/.
+# ADR-005: multi-run LoRA adapter checkpoints + run_lineage.json live externally in
+#          $JIKJI_DATA_ROOT/03_training_runs/vlm_lora/qwen3_vl_4b/<TS>_<RUN_TAG>/
+#          and ONLY the promoted static FP16 merged model is written into $JIKJI_ARTIFACTS_DIR/models/releases/vlm/.
+# Usage: bash modules/training/vlm_lora/train_and_merge.sh [RUN_TAG] [DATASET_VERSION]
 set -euo pipefail
 
 RUN_TAG="${1:-v1}"
+RUN_TAG="${RUN_TAG//\//_}"
 DATASET_VER="${2:-unversioned_root}"
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -24,26 +27,18 @@ fi
 TS="$(date +%Y-%m-%d_%H-%M-%S)"
 LORA_CKPT_DIR="$TRAINING_RUNS_ROOT/vlm_lora/qwen3_vl_4b/${TS}_${RUN_TAG}"
 OUT_DIR="$ARTIFACTS_DIR/models/releases/vlm/qwen3_vl_4b_jikji_fp16"
+mkdir -p "$LORA_CKPT_DIR"
 
-mkdir -p "$LORA_CKPT_DIR" "$OUT_DIR"
-/usr/bin/python3 - "$PROJECT_ROOT" "$LORA_CKPT_DIR" "$SFT_DIR" "$DATASET_VER" "$RUN_TAG" << 'PYEOF'
-import sys
-from pathlib import Path
-sys.path.insert(0, sys.argv[1])
-from modules.training.lineage import write_run_lineage
-
-write_run_lineage(
-    Path(sys.argv[2]),
-    pipeline="vlm_lora",
-    target_name="qwen3_vl_4b",
-    dataset_dir=sys.argv[3],
-    dataset_version=sys.argv[4],
-    hyperparams={"run_tag": sys.argv[5], "base_model": "Qwen/Qwen3-VL-4B-Instruct"},
-)
-PYEOF
+(cd "$PROJECT_ROOT" && PYTHONPATH="$PROJECT_ROOT" /usr/bin/python3 -m modules.training.lineage start \
+    --run-dir "$LORA_CKPT_DIR" \
+    --pipeline vlm_lora \
+    --target qwen3_vl_4b \
+    --dataset-dir "$SFT_DIR" \
+    --dataset-version "$DATASET_VER" \
+    --hp "run_tag=$RUN_TAG" --hp "base_model=Qwen/Qwen3-VL-4B-Instruct" --hp "config=$CFG_YAML")
 
 echo "[vlm_lora] Config            : $CFG_YAML"
 echo "[vlm_lora] SFT Data Dir      : $SFT_DIR (version=$DATASET_VER)"
-echo "[vlm_lora] External LoRA Dir : $LORA_CKPT_DIR"
-echo "[vlm_lora] Merged Release    : $OUT_DIR"
-echo "[vlm_lora] Prototype stub ready — invoke swift/llamafactory trainer in dedicated training .venv when SFT JSONL is populated."
+echo "[vlm_lora] External LoRA Dir : $LORA_CKPT_DIR   (trainer output_dir)"
+echo "[vlm_lora] Merged Release    : $OUT_DIR          (written only on promotion/merge)"
+echo "[vlm_lora] Prototype stub ready - invoke swift/llamafactory trainer with output_dir=$LORA_CKPT_DIR in the dedicated training .venv."
