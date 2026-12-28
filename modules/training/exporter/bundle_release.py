@@ -1,4 +1,4 @@
-"""Release Bundler & Champion `.pt` Promoter writing to `$JIKJI_ARTIFACTS_DIR/models/releases/` (ADR-004)."""
+"""Release Bundler & Champion `.pt` Promoter writing to `$JIKJI_ARTIFACTS_DIR/models/releases/` (ADR-005)."""
 from __future__ import annotations
 
 import json
@@ -42,7 +42,7 @@ def bundle_subskill_release(
 ) -> dict[str, Any]:
     """Validate `SubSkillSpec` and promote `<stem>.onnx` (+ optional `<stem>_best.pt` & `run_lineage.json`) into `releases/subskills/`.
 
-    Note (ADR-004):
+    Note (ADR-005):
     - Intermediate `.pt` snapshots remain isolated in `$JIKJI_DATA_ROOT/03_training_runs/`.
     - Only the single promoted champion `<stem>_best.pt` + `run_lineage.json` accompanies `<stem>.onnx` for Drive `08_`
       backup and future `--resume` fine-tuning, while `Jetson AGX Orin` runtime consumes ONLY `<stem>.onnx` -> `.trt`.

@@ -1,9 +1,9 @@
 # [아키텍처 기준서 02 · V1.0] JIKJI 7대 직교 모듈 전체 폴더 트리 및 모듈별(`1/7 ~ 7/7`) 내부 구조서 — V1.0
 
-* **문서 버전 / 상태**: **`V1.0`** (`ADR-001 ~ ADR-004` 실전화·데이터 프로세싱·다회차 학습 `.pt` 외부 격리 반영 현행화본)
-* **작성·개정일**: `2026-12-26` (초판) / `2026-12-28` (`ADR-002 ~ ADR-004` 및 Git 선택 문서 추적 반영)
+* **문서 버전 / 상태**: **`V1.0`** (`ADR-001 ~ ADR-005` 실전화·데이터 프로세싱·다회차 학습 `.pt` 외부 격리 반영 현행화본)
+* **작성·개정일**: `2026-12-26` (초판) / `2026-12-28` (`ADR-002 ~ ADR-005` 및 Git 선택 문서 추적 반영)
 * **상위 큰 그림 문서**: [`01_JIKJI_7대직교모듈_전체큰그림_V1.0.md`](./01_JIKJI_7대직교모듈_전체큰그림_V1.0.md)
-* **연계 의사결정 기록집**: [`decisions/00_ADR_목차_및_작성템플릿.md`](./decisions/00_ADR_목차_및_작성템플릿.md) (`ADR-001` ~ `ADR-004`)
+* **연계 의사결정 기록집**: [`decisions/00_ADR_목차_및_작성템플릿.md`](./decisions/00_ADR_목차_및_작성템플릿.md) (`ADR-001` ~ `ADR-005`)
 * **연계 누적 토론 로그**: [`04_JIKJI_모듈러아키텍처_집중토론기록_V1.0.md`](./04_JIKJI_모듈러아키텍처_집중토론기록_V1.0.md)
 * **연계 운영 규약**: [`03_멀티PC_동기화_Git_및_대용량에셋_운영규약_V1.0.md`](./03_멀티PC_동기화_Git_및_대용량에셋_운영규약_V1.0.md)
 
@@ -52,7 +52,7 @@ team6_JIKJI/
 │   ├── data_pool -> ~/datasets/team6_JIKJI  # ★ 실제 대용량 파일은 프로젝트 외부 고속 NVMe(JIKJI_DATA_ROOT)에 저장!
 │   │   ├── 01_drive_cache/         #     - ① Drive '05_데이터풀' 다운로드 원본 보관 (01_객체인식 / 02_로봇모션 / 03_공통실측)
 │   │   ├── 02_training_ready/      #     - ② 불변 버전 폴더별(v1/v2) 정제 학습 데이터셋 (Training 초고속 로드)
-│   │   └── 03_training_runs/       #     - ③ [ADR-004] 다회차 반복 학습 중간 .pt · TensorBoard · 영상 (~/IsaacLab 무오염)
+│   │   └── 03_training_runs/       #     - ③ [ADR-005] 다회차 반복 학습 중간 .pt · TensorBoard · 영상 (~/IsaacLab 무오염)
 │   ├── training_runs -> ~/datasets/team6_JIKJI/03_training_runs  # ★ 4대 학습(RL/ACT/YOLO/LoRA) .pt 창고 직통 링크!
 │   ├── models/                     #   • Drive 08_학습모델_동결규칙_및_검증리포트 연동 번들 & 로컬 캐시
 │   │   ├── releases/               #     - 승격 출하본: *.onnx(+ 재학습 시드용 우승 *_best.pt 1개 + run_lineage.json), skill_spec.json, rules_frozen.md
@@ -197,7 +197,7 @@ modules/simulation/
 
 ```text
 modules/training/
-├── lineage.py               # ★ [ADR-004] 버전별 데이터셋 해석, 03_training_runs 회차별 폴더 할당 & run_lineage.json 자동 기록기
+├── lineage.py               # ★ [ADR-005] 버전별 데이터셋 해석, 03_training_runs 회차별 폴더 할당 & run_lineage.json 자동 기록기
 ├── vision_distill/          # ① [전략 01 파트 A] 파운데이션 교사 증류 & 학생 비전 학습 (독립 .venv 가능)
 │   ├── auto_labeler/        #   • 1단계 Grounding DINO + SAM 2 자동 마스크/박스 + 3D Depth 평면 검증 필터
 │   ├── keypoint_merger/     #   • 2단계 고유 조작점(K=3) 병합 & auto_project_k3.py(대표 1장 클릭 -> 다각도 3D 자동 투영 + Depth Z-Buffer + SAM 2 점 프롬프트, fliplr=0.0 강제!)
@@ -228,7 +228,7 @@ modules/training/
 │   ├── configs/             #   • Qwen3-VL-4B-Instruct 순정 BF16 LoRA 학습 설정 (ViT 동결 + Projector & LLM 튜닝)
 │   └── train_and_merge.sh   #   • LoRA 학습 후 재양자화 없이 순정 FP16 단일 모델로 정적 병합(merge)해 exporter 전달
 │
-└── exporter/                # ⑥ 단일 공식 출하 품질 관문 (artifacts/models/releases/ 납품 심판 · ADR-004)
+└── exporter/                # ⑥ 단일 공식 출하 품질 관문 (artifacts/models/releases/ 납품 심판 · ADR-005)
     ├── export_onnx.py       #   • PyTorch(.pt) -> 표준 ONNX(.onnx) 변환 및 원본 대비 출력 오차(< 1e-3) 자동 검증
     └── bundle_release.py    #   • [.onnx + 재학습 시드용 우승 *_best.pt 1개 + run_lineage.json + skill_spec.json] 승격 번들 출하 (Orin엔 .onnx만 전달)
 ```

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Train a JIKJI Contact Mini-Brain Residual RL policy in Isaac Lab 3.0 with Omniverse 5s teardown hang guard.
-# ADR-004: Runs with cwd=$JIKJI_TRAINING_RUNS_ROOT/residual_rl so ALL model_*.pt checkpoints, TensorBoard logs,
+# ADR-005: Runs with cwd=$JIKJI_TRAINING_RUNS_ROOT/residual_rl so ALL model_*.pt checkpoints, TensorBoard logs,
 #          and videos land in external storage (~/datasets/team6_JIKJI/03_training_runs/residual_rl/logs/rsl_rl/...)
 #          with ZERO files created inside ~/IsaacLab/logs/.
 # Usage: bash modules/training/residual_rl/scripts/train_skill.sh [TASK_ID] [EXP_NAME] [MAX_ITERS] [NUM_ENVS] [RUN_TAG]
@@ -40,7 +40,7 @@ export PYTHONPATH="${PROJECT_ROOT}${PYTHONPATH:+:$PYTHONPATH}"
 echo "[jikji_train] External RL Run Root : $RL_WORK_DIR/logs/rsl_rl/$EXP_NAME/$TS"
 echo "[jikji_train] Console Mirror Log   : $TRAIN_LOG"
 
-# ADR-004 Rule 3: Execute from external RL_WORK_DIR (never cd into ~/IsaacLab!)
+# ADR-005 Rule 3: Execute from external RL_WORK_DIR (never cd into ~/IsaacLab!)
 cd "$RL_WORK_DIR"
 set +e
 python3 -c '
@@ -78,7 +78,7 @@ sys.exit(0 if saw_train_done else rc)
 TRAIN_RC="${PIPESTATUS[0]}"
 set -e
 
-# Stamp ADR-004 run_lineage.json directly inside the created RSL-RL run directory
+# Stamp ADR-005 run_lineage.json directly inside the created RSL-RL run directory
 /usr/bin/python3 - "$PROJECT_ROOT" "$RL_WORK_DIR/logs/rsl_rl/$EXP_NAME/$TS" "$EXP_NAME" "$DATA_ROOT/02_training_ready/04_robot_micro_lerobot/$EXP_NAME" "$DATASET_VER" "$RESUME_PT" "$TASK_ID" "$MAX_ITERS" "$NUM_ENVS" "$RUN_TAG" << 'PYEOF'
 import sys
 from pathlib import Path

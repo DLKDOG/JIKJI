@@ -1,4 +1,4 @@
-"""Multi-run training directory allocator, immutable dataset version resolver, and `run_lineage.json` tracker (ADR-004)."""
+"""Multi-run training directory allocator, immutable dataset version resolver, and `run_lineage.json` tracker (ADR-005)."""
 from __future__ import annotations
 
 from datetime import datetime, timezone

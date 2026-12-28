@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Pinpoint BF16 LoRA Fine-Tuning & Static FP16 Merge for Qwen/Qwen3-VL-4B-Instruct (DGX Spark only).
-# ADR-004: Stores multi-run LoRA adapter checkpoints & run_lineage.json externally in $JIKJI_DATA_ROOT/03_training_runs/vlm_lora/
+# ADR-005: Stores multi-run LoRA adapter checkpoints & run_lineage.json externally in $JIKJI_DATA_ROOT/03_training_runs/vlm_lora/
 #          and writes ONLY the promoted static FP16 merged model into $JIKJI_ARTIFACTS_DIR/models/releases/vlm/.
 set -euo pipefail
 

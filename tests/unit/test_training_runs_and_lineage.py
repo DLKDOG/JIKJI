@@ -1,4 +1,4 @@
-"""Unit tests for ADR-004 external `03_training_runs` isolation, dataset versioning, `run_lineage.json`, and `best.pt` promotion."""
+"""Unit tests for ADR-005 external `03_training_runs` isolation, dataset versioning, `run_lineage.json`, and `best.pt` promotion."""
 from __future__ import annotations
 
 import json
