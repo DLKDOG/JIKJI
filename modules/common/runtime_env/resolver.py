@@ -31,6 +31,14 @@ def resolve_data_root() -> Path:
     return (Path.home() / "datasets" / "team6_JIKJI").resolve()
 
 
+def resolve_training_runs_root() -> Path:
+    """Resolve external multi-run training checkpoint warehouse (`$JIKJI_TRAINING_RUNS_ROOT` or `$JIKJI_DATA_ROOT/03_training_runs`)."""
+    env_val = os.environ.get("JIKJI_TRAINING_RUNS_ROOT")
+    if env_val:
+        return Path(env_val).expanduser().resolve()
+    return (resolve_data_root() / "03_training_runs").resolve()
+
+
 def resolve_vllm_url(cfg: dict[str, Any] | None = None) -> str:
     env_val = os.environ.get("VLLM_URL")
     if env_val:
@@ -75,6 +83,10 @@ class RuntimeContext:
     def releases_dir(self) -> Path:
         sub = self.config.get("paths", {}).get("releases_subdir", "models/releases")
         return self.artifacts_dir / sub
+
+    @property
+    def training_runs_dir(self) -> Path:
+        return self.data_root / "03_training_runs"
 
     @property
     def toner_db_path(self) -> Path:

@@ -45,6 +45,10 @@ mkdir -p \
     "$DATA_ROOT/02_training_ready/02_golden_vision_dataset_yolo" \
     "$DATA_ROOT/02_training_ready/03_vlm_sft_and_eval" \
     "$DATA_ROOT/02_training_ready/04_robot_micro_lerobot" \
+    "$DATA_ROOT/03_training_runs/residual_rl" \
+    "$DATA_ROOT/03_training_runs/imitation_act" \
+    "$DATA_ROOT/03_training_runs/vision_yolo" \
+    "$DATA_ROOT/03_training_runs/vlm_lora" \
     "$PROJECT_ROOT/artifacts/models/releases/vision" \
     "$PROJECT_ROOT/artifacts/models/releases/subskills" \
     "$PROJECT_ROOT/artifacts/models/trt_cache/dgx_spark" \
@@ -53,7 +57,9 @@ mkdir -p \
     "$PROJECT_ROOT/artifacts/logs"
 
 ln -sfn "$DATA_ROOT" "$PROJECT_ROOT/artifacts/data_pool"
-echo "[0/3] Verified data_pool symlink: $PROJECT_ROOT/artifacts/data_pool -> $(readlink "$PROJECT_ROOT/artifacts/data_pool")"
+ln -sfn "$DATA_ROOT/03_training_runs" "$PROJECT_ROOT/artifacts/training_runs"
+echo "[0/3] Verified data_pool symlink    : $PROJECT_ROOT/artifacts/data_pool -> $(readlink "$PROJECT_ROOT/artifacts/data_pool")"
+echo "[0/3] Verified training_runs symlink: $PROJECT_ROOT/artifacts/training_runs -> $(readlink "$PROJECT_ROOT/artifacts/training_runs")"
 
 # ---------------------------------------------------------------------------
 # 1. .ros2_src/ Safe Gate (4 ROS 2 Packages ONLY) & ~/ros2_ws/src/team6_jikji Symlink

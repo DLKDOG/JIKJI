@@ -9,6 +9,7 @@ from modules.common.runtime_env.resolver import (
     resolve_artifacts_dir,
     resolve_data_root,
     resolve_project_path,
+    resolve_training_runs_root,
     resolve_vllm_url,
 )
 
@@ -20,5 +21,6 @@ __all__ = [
     "resolve_artifacts_dir",
     "resolve_data_root",
     "resolve_project_path",
+    "resolve_training_runs_root",
     "resolve_vllm_url",
 ]

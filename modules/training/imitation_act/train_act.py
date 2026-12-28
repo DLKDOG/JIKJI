@@ -11,6 +11,11 @@ import yaml
 from modules.common.contracts.data_manifest import parse_micro_seed_manifest
 from modules.common.contracts.skill_specs import SubSkillSpec, get_subskill_spec
 from modules.common.runtime_env.resolver import resolve_data_root
+from modules.training.lineage import (
+    allocate_run_dir,
+    resolve_versioned_dataset_dir,
+    write_run_lineage,
+)
 
 
 def temporal_ensemble_action(
@@ -37,6 +42,34 @@ class ACTTrainingJob:
     spec: SubSkillSpec
     dataset_dir: Path
     strict_qc: bool = False  # Permissive-first default during early bring-up!
+    dataset_version: str = "unversioned_root"
+    run_tag: str = "v1"
+    resume_from_pt: Path | None = None
+
+    def prepare_run_workspace(self, runs_root: Path | None = None) -> dict[str, Any]:
+        """Allocate isolated external checkpoint directory under `03_training_runs/imitation_act/` & record lineage."""
+        run_dir = allocate_run_dir(
+            "imitation_act",
+            self.spec.stem_name,
+            run_tag=self.run_tag,
+            runs_root=runs_root,
+        )
+        lineage_path = write_run_lineage(
+            run_dir,
+            pipeline="imitation_act",
+            target_name=self.spec.stem_name,
+            dataset_dir=self.dataset_dir,
+            dataset_version=self.dataset_version,
+            resume_from_pt=self.resume_from_pt,
+            hyperparams={
+                "act_chunk_size_k": self.spec.act_chunk_size_k,
+                "strict_qc": self.strict_qc,
+            },
+        )
+        return {
+            "run_dir": str(run_dir),
+            "lineage_json": str(lineage_path),
+        }
 
     def inspect_dataset(self) -> dict[str, Any]:
         # ADR-002 Gate 6: Accept both `manifest.json` (standard recorder output) and `manifest.yaml` seamlessly
@@ -66,14 +99,26 @@ class ACTTrainingJob:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Train LeRobot ACT base policy for a JIKJI Contact Mini-Brain.")
     parser.add_argument("--subskill", default="3-D", help="Sub-skill ID (1-A, 1-C, 2-A, 2-C, 3-B, 3-D, 4-B)")
+    parser.add_argument("--dataset-version", default=None, help="Immutable dataset subfolder version (e.g. ds_v1_clean40)")
+    parser.add_argument("--run-tag", default="v1", help="Training run tag under 03_training_runs/imitation_act/")
+    parser.add_argument("--resume-pt", type=Path, default=None, help="Optional parent .pt checkpoint for fine-tuning")
     parser.add_argument("--strict-qc", action="store_true", help="Opt-in strict manifest gate (default: permissive)")
     args = parser.parse_args(argv)
 
     spec = get_subskill_spec(args.subskill)
-    dataset_dir = resolve_data_root() / "02_training_ready" / "04_robot_micro_lerobot" / spec.stem_name
-    job = ACTTrainingJob(spec=spec, dataset_dir=dataset_dir, strict_qc=args.strict_qc)
+    category_dir = resolve_data_root() / "02_training_ready" / "04_robot_micro_lerobot" / spec.stem_name
+    dataset_dir, resolved_ver = resolve_versioned_dataset_dir(category_dir, args.dataset_version)
+    job = ACTTrainingJob(
+        spec=spec,
+        dataset_dir=dataset_dir,
+        strict_qc=args.strict_qc,
+        dataset_version=resolved_ver,
+        run_tag=args.run_tag,
+        resume_from_pt=args.resume_pt,
+    )
     summary = job.inspect_dataset()
-    print(f"[ACT Trainer] Ready for {spec.stem_name}: {summary}")
+    ws = job.prepare_run_workspace()
+    print(f"[ACT Trainer] Ready for {spec.stem_name}: {summary} | run_workspace={ws}")
     return 0
 
 
