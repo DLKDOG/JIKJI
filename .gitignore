@@ -13,8 +13,12 @@ build/
 dist/
 log/
 
-# Official docs are synced from Google Drive SSOT via tools/sync_gdrive_docs.py (ADR-002 Gate 1)
-docs/
+# Core specification Markdown folders (00_아키텍처+ADR, 01_PRD, 02_전략문서) are tracked in Git & Google Drive;
+# heavy reference/asset folders (03_기술검토_및_레퍼런스, 04_공통에셋_및_발표자료 등) remain on Google Drive only
+docs/*
+!docs/00_폴더구조_및_코드아키텍처
+!docs/01_PRD
+!docs/02_전략문서
 
 # Artifacts warehouse (models, TRT caches, SQLite/logs, and external data_pool symlink)
 artifacts/*

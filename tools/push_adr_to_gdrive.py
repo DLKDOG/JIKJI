@@ -7,6 +7,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import time
 
 from check_doc_links import audit_docs
 
@@ -14,8 +15,23 @@ DEFAULT_DRIVE_ROOT_ID = "1qY1HSlmbU9dcGCbW-8uZxM3kl1xJb6sX"
 FOLDER_MIME = "application/vnd.google-apps.folder"
 
 
+def _run_gdrive(cmd: list[str], *, capture: bool = False, retries: int = 5) -> str:
+    for attempt in range(retries):
+        proc = subprocess.run(cmd, text=True, capture_output=True)
+        if proc.returncode == 0:
+            return proc.stdout if capture else ""
+        err = (proc.stderr or "") + (proc.stdout or "")
+        if ("RATE_LIMIT_EXCEEDED" in err or "rateLimitExceeded" in err or "Error 429" in err) and attempt < retries - 1:
+            wait_s = min(15 * (attempt + 1), 65)
+            print(f"[RETRY] Google Drive rate limit hit; waiting {wait_s}s before retry ({attempt + 1}/{retries})...", file=sys.stderr)
+            time.sleep(wait_s)
+            continue
+        raise subprocess.CalledProcessError(proc.returncode, cmd, output=proc.stdout, stderr=proc.stderr)
+    return ""
+
+
 def _ls_dir(folder_id: str) -> list[dict]:
-    out = subprocess.check_output(["gdrive", "readonly", "ls", folder_id, "--max", "0", "--json"], text=True)
+    out = _run_gdrive(["gdrive", "readonly", "ls", folder_id, "--max", "0", "--json"], capture=True)
     data = json.loads(out)
     return (data.get("files", []) if isinstance(data, dict) else data) or []
 
@@ -24,7 +40,7 @@ def _ensure_folder(parent_id: str, name: str) -> str:
     for item in _ls_dir(parent_id):
         if item["name"] == name and item.get("mimeType") == FOLDER_MIME:
             return item["id"]
-    subprocess.check_call(["gdrive", "mutate", "mkdir", name, "--parent", parent_id])
+    _run_gdrive(["gdrive", "mutate", "mkdir", name, "--parent", parent_id])
     for item in _ls_dir(parent_id):
         if item["name"] == name and item.get("mimeType") == FOLDER_MIME:
             return item["id"]
@@ -65,12 +81,12 @@ def main() -> int:
     for md_file in sorted(decisions_dir.glob("*.md")):
         if md_file.name in existing:
             fid = existing[md_file.name]
-            subprocess.check_call(
+            _run_gdrive(
                 ["gdrive", "mutate", "update", fid, str(md_file), "--mime-type", "text/markdown"]
             )
             print(f"[UPDATED] {md_file.name} (ID: {fid})")
         else:
-            subprocess.check_call(
+            _run_gdrive(
                 ["gdrive", "mutate", "upload", str(md_file), "--parent", dec_id, "--mime-type", "text/markdown"]
             )
             print(f"[UPLOADED] {md_file.name}")
