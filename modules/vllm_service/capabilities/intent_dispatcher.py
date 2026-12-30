@@ -1,50 +1,79 @@
-"""Mode B Korean Natural-Language Utterance -> `JIKJI_DISPATCH_V1.0` Structured Queue Converter."""
+"""Mode B Korean Natural-Language Utterance -> `JIKJI_DISPATCH_V1.0` Converter locked to `C02` Ontology (`ADR-008`)."""
 from __future__ import annotations
 
 import os
 import urllib.error
 import uuid
 
+from modules.common.contracts.ontology import build_cag_static_ontology_card, load_workcell_ontology
 from modules.common.contracts.tier1_schemas import CommandMode, DispatchPayload, TaskQueueItem
 from modules.common.workcell.zones import CoreTaskCode, TonerSlot
-from modules.vllm_service.knowledge_bank.frozen_rules_loader import load_frozen_rules_bank
 from modules.vllm_service.knowledge_bank.guided_json import DISPATCH_VLM_JSON_SCHEMA
 from modules.vllm_service.knowledge_bank.vllm_openai_client import LocalVllmEngineClient
 
-UNSUPPORTED_KEYWORDS: tuple[str, ...] = (
-    "평판",
-    "플랫베드",
-    "FLATBED",
-    "SANE",
-    "네트워크 스캔",
-    "로봇이 직접",
-    "직접 종이를 넣",
-    "직접 용지를 넣",
-    "채워 넣어",
-    "로봇이 종이 충전",
-    "로봇이 직접 급지",
-    "양팔",
-    "쏘암",
+STATIC_DISPATCH_SYSTEM_PROMPT = (
+    "You are the Tier-1 Cognitive Dispatcher for JIKJI (`HP Color Laser MFP 179 series`, single-arm Doosan E0509).\n"
+    + build_cag_static_ontology_card()
+    + "\n\nConvert the operator's Korean instruction into compact JSON `{\"status\": ..., \"tasks\": [...]}`.\n"
+    "Task Atom Codes:\n"
+    "- `T1`: 배지함/출력 트레이에 나온 인쇄물·출력물·종이 수거 (`TASK_1_EJECT`).\n"
+    "- `T2`: 상단 문서 공급 장치(ADF) 원고 투입 및 복사/시작 버튼 실행 (`TASK_2_ADF_COPY`).\n"
+    "- `T3_Y`: 옐로(노랑/W2092A) 토너(잉크) 카트리지 무게·잔량 측정 (`TASK_3_TONER_WEIGH`, slot `Y`).\n"
+    "- `T3_M`: 마젠타(자홍/분홍/빨강/W2093A) 토너(잉크) 카트리지 무게·잔량 측정 (`TASK_3_TONER_WEIGH`, slot `M`).\n"
+    "- `T3_C`: 시안(청록/파랑/W2091A) 토너(잉크) 카트리지 무게·잔량 측정 (`TASK_3_TONER_WEIGH`, slot `C`).\n"
+    "- `T3_K`: 블랙(검정/W2090A) 토너(잉크) 카트리지 무게·잔량 측정 (`TASK_3_TONER_WEIGH`, slot `K`).\n"
+    "- `T3_ALL_YMCK`: 사용자가 명시적으로 '전체/전부/4색/모두' 토너(잉크) 측정을 지시한 경우 -> `status: \"READY\"`, `tasks: [\"T3_ALL_YMCK\"]`.\n"
+    "- `T3_UNSPEC`: 사용자가 색상을 지정하지 않고 '토너 무게 재줘' / '잉크 잔량 확인해'처럼 말한 경우 -> `status: \"PENDING_TONER_SLOT_CONFIRM\"`, `tasks: [\"T3_UNSPEC\"]`.\n"
+    "- `T4`: 하단 급지함(용지함 1/카세트/밑에 종이통·서랍) 인출 후 작업자 용지 보충 협업 (`TASK_4_CASSETTE_COLLAB`).\n"
+    "If any FORBIDDEN part (`폐토너통/5KZ38A`, `이미징 드럼/120A/W1120A`, `취소/전원 버튼`) or DEFERRED/TBD feature (`평판 유리 스캐너`, `로봇 직접 낱장 급지`, `네트워크 SANE 스캔`) is requested, MUST set `status: \"HOLD_AMBIGUOUS_OR_UNSUPPORTED\"` and `tasks: []`."
 )
 
 
-def _detect_toner_slot(text: str, upper: str) -> TonerSlot:
-    if "시안" in text or "청록" in text or "CYAN" in upper or " C " in f" {upper} ":
-        return TonerSlot.C
-    if "마젠타" in text or "자홍" in text or "MAGENTA" in upper or " M " in f" {upper} ":
-        return TonerSlot.M
-    if "옐로" in text or "노랑" in text or "노란" in text or "YELLOW" in upper or " Y " in f" {upper} ":
-        return TonerSlot.Y
-    return TonerSlot.K
+def _detect_explicit_toner_slots(text: str, upper: str) -> list[tuple[int, TonerSlot]]:
+    """Return ordered `(first_char_index, TonerSlot)` for all explicitly mentioned toner colors/part-numbers."""
+    ont = load_workcell_ontology()
+    found: list[tuple[int, TonerSlot]] = []
+    padded_upper = f" {upper} "
+    for slot_key in ("Y", "M", "C", "K"):
+        hits: list[int] = []
+        for syn in ont.slot_synonyms.get(slot_key, ()):
+            idx = text.find(syn)
+            if idx != -1:
+                hits.append(idx)
+            else:
+                u_idx = upper.find(syn.upper())
+                if u_idx != -1:
+                    hits.append(u_idx)
+        token_idx = padded_upper.find(f" {slot_key} ")
+        if token_idx != -1:
+            hits.append(max(0, token_idx - 1))
+        if hits:
+            found.append((min(hits), TonerSlot(slot_key)))
+    found.sort(key=lambda pair: pair[0])
+    return found
+
+
+def _has_explicit_all_toner_keyword(text: str) -> bool:
+    ont = load_workcell_ontology()
+    return any(kw in text for kw in ont.explicit_all_toner_keywords_ko)
+
+
+def _build_ymck_queue_items() -> list[TaskQueueItem]:
+    ont = load_workcell_ontology()
+    return [
+        TaskQueueItem(task_code=CoreTaskCode.TASK_3_TONER_WEIGH, parameters={"toner_slot": slot_s})
+        for slot_s in ont.canonical_full_toner_order
+    ]
 
 
 def parse_korean_intent_to_dispatch(utterance: str, dispatch_id: str | None = None) -> DispatchPayload:
-    """Deterministic fallback parser for Korean workcell instructions (used in `mock` mode or offline fallback)."""
+    """Ontology-driven deterministic parser accepting consumer casual words, part numbers, and Y->M->C->K policy."""
+    ont = load_workcell_ontology()
     did = dispatch_id or f"disp_{uuid.uuid4().hex[:8]}"
-    text = utterance.strip()
+    text = (utterance or "").strip()
     upper = text.upper()
 
-    if not text or any(k in text or k in upper for k in UNSUPPORTED_KEYWORDS):
+    if not text or ont.match_forbidden_or_deferred(text) is not None:
         return DispatchPayload(
             dispatch_id=did,
             command_mode=CommandMode.NATURAL_LANGUAGE_ROUTED,
@@ -54,25 +83,49 @@ def parse_korean_intent_to_dispatch(utterance: str, dispatch_id: str | None = No
         )
 
     matched: list[tuple[int, TaskQueueItem]] = []
+    pending_unspec_toner = False
 
-    t1_hits = [text.find(k) for k in ("배지", "출력물", "인쇄물", "용지 수거") if k in text]
+    t1_syns = ont.task_intent_synonyms["TASK_1_EJECT"]
+    t1_hits = [text.find(k) for k in t1_syns if k in text]
     if t1_hits:
         matched.append((min(t1_hits), TaskQueueItem(task_code=CoreTaskCode.TASK_1_EJECT)))
 
-    t2_hits = [text.find(k) for k in ("복사", "ADF", "원고") if k in text]
-    if not t2_hits and "스캔" in text:
-        t2_hits = [text.find("스캔")]
+    t2_syns = ont.task_intent_synonyms["TASK_2_ADF_COPY"]
+    t2_hits = [text.find(k) for k in t2_syns if k in text]
+    if not t2_hits and "ADF" in upper:
+        t2_hits = [upper.find("ADF")]
     if t2_hits:
         matched.append((min(t2_hits), TaskQueueItem(task_code=CoreTaskCode.TASK_2_ADF_COPY)))
 
-    t3_hits = [text.find(k) for k in ("토너", "저울", "무게", "잔량", "계량") if k in text]
-    if t3_hits:
-        slot = _detect_toner_slot(text, upper)
-        matched.append(
-            (min(t3_hits), TaskQueueItem(task_code=CoreTaskCode.TASK_3_TONER_WEIGH, parameters={"toner_slot": slot.value}))
-        )
+    explicit_slots = _detect_explicit_toner_slots(text, upper)
+    t3_syns = ont.task_intent_synonyms["TASK_3_TONER_WEIGH"]
+    t3_hits = [text.find(k) for k in t3_syns if k in text] + [upper.find(k) for k in t3_syns if k.isascii() and k in upper]
+    t3_hits = [h for h in t3_hits if h >= 0]
 
-    t4_hits = [text.find(k) for k in ("카세트", "급지함", "급지", "용지 보충", "보충") if k in text]
+    # Consumer omitted-noun support: e.g. "마젠타 빼줘", "분홍색 좀 꺼내봐" -> color synonym + action intent triggers Task 3!
+    if t3_hits or explicit_slots:
+        anchor_pos = min(t3_hits) if t3_hits else explicit_slots[0][0]
+        if _has_explicit_all_toner_keyword(text) and not explicit_slots:
+            for offset_i, item in enumerate(_build_ymck_queue_items()):
+                matched.append((anchor_pos + offset_i, item))
+        elif explicit_slots:
+            for pos_i, slot_enum in explicit_slots:
+                matched.append(
+                    (
+                        min(anchor_pos, pos_i),
+                        TaskQueueItem(
+                            task_code=CoreTaskCode.TASK_3_TONER_WEIGH,
+                            parameters={"toner_slot": slot_enum.value},
+                        ),
+                    )
+                )
+        else:
+            pending_unspec_toner = True
+            for offset_i, item in enumerate(_build_ymck_queue_items()):
+                matched.append((anchor_pos + offset_i, item))
+
+    t4_syns = ont.task_intent_synonyms["TASK_4_CASSETTE_COLLAB"]
+    t4_hits = [text.find(k) for k in t4_syns if k in text]
     if t4_hits:
         matched.append((min(t4_hits), TaskQueueItem(task_code=CoreTaskCode.TASK_4_CASSETTE_COLLAB)))
 
@@ -89,12 +142,13 @@ def parse_korean_intent_to_dispatch(utterance: str, dispatch_id: str | None = No
         )
 
     mode = CommandMode.MULTI_JOB_SEQUENCE if len(queue) > 1 else CommandMode.NATURAL_LANGUAGE_ROUTED
+    status_str = "PENDING_TONER_SLOT_CONFIRM" if pending_unspec_toner else "READY"
     return DispatchPayload(
         dispatch_id=did,
         command_mode=mode,
         task_queue=queue,
         source_utterance=text,
-        status="READY",
+        status=status_str,
     )
 
 
@@ -105,41 +159,34 @@ def dispatch_korean_intent(
     backend: str | None = None,
     client: LocalVllmEngineClient | None = None,
 ) -> DispatchPayload:
-    """Route Korean utterance via live `Qwen3-VL` Guided JSON (`:8001`) or deterministic `mock` fallback."""
+    """Route Korean utterance via live `Qwen3-VL` Guided JSON (`:8001`) + `C02` Ontology guardrails."""
+    ont = load_workcell_ontology()
     did = dispatch_id or f"disp_{uuid.uuid4().hex[:8]}"
+    text = (utterance or "").strip()
+    upper = text.upper()
+
+    # Deterministic 0ms guardrail for FORBIDDEN parts (5KZ38A, 120A drum, Cancel/Power) & DEFERRED_TBD features
+    if not text or ont.match_forbidden_or_deferred(text) is not None:
+        return DispatchPayload(
+            dispatch_id=did,
+            command_mode=CommandMode.NATURAL_LANGUAGE_ROUTED,
+            task_queue=[],
+            source_utterance=text,
+            status="HOLD_AMBIGUOUS_OR_UNSUPPORTED",
+        )
+
     mode_cfg = (backend or os.environ.get("JIKJI_VLLM_BACKEND", "auto")).strip().lower()
     if mode_cfg == "mock":
-        return parse_korean_intent_to_dispatch(utterance, dispatch_id=did)
+        return parse_korean_intent_to_dispatch(text, dispatch_id=did)
 
     eng = client or LocalVllmEngineClient()
     if mode_cfg == "auto" and not eng.is_online():
-        return parse_korean_intent_to_dispatch(utterance, dispatch_id=did)
-
-    rules = load_frozen_rules_bank()
-    sys_prompt = (
-        "You are the Tier-1 Cognitive Dispatcher for JIKJI (`color_laser_mfp`, single-arm Doosan E0509).\n"
-        "Convert the operator's Korean instruction into a compact JSON dispatch plan `{\"status\": ..., \"tasks\": [...]}`.\n"
-        "Supported Task Codes (`status: \"READY\"`):\n"
-        "- `T1`: 배지 트레이 인쇄물/출력물/용지 수거 (`TASK_1_EJECT`).\n"
-        "- `T2`: 상단 ADF 원고 삽입 및 복사 실행 (`TASK_2_ADF_COPY`).\n"
-        "- `T3_K`: 블랙(검정/기본) 토너 카트리지 분리 후 Zone_L 전자저울 무게/잔량 측정 및 재장착.\n"
-        "- `T3_C`: 시안(청록) 토너 카트리지 전자저울 무게/잔량 측정 및 재장착.\n"
-        "- `T3_M`: 마젠타(자홍) 토너 카트리지 전자저울 무게/잔량 측정 및 재장착.\n"
-        "- `T3_Y`: 옐로(노랑) 토너 카트리지 전자저울 무게/잔량 측정 및 재장착.\n"
-        "- `T4`: 하단 급지 카세트(급지함)를 앞으로 빼서(인출) 작업자 용지 보충 협업을 준비하고 완료 후 재장착 (`TASK_4_CASSETTE_COLLAB`).\n\n"
-        "UNSUPPORTED / OUT-OF-SCOPE (`RULE_G_02_UNSUPPORTED_SCOPE` -> MUST set `status: \"HOLD_AMBIGUOUS_OR_UNSUPPORTED\"` and `tasks: []`):\n"
-        "- 평판 유리 스캐너(플랫베드) 뚜껑 열기 또는 책 스캔\n"
-        "- 네트워크 SANE 스캔 서버 PDF 전송\n"
-        "- 로봇이 직접 A4 낱장 용지 묶음을 집어서 카세트 내부에 채워 넣는 행위 (단, 카세트를 앞으로 빼서 용지 보충 준비/진행하는 협업은 `T4`로 정상 지원!)\n"
-        "- 양팔/SO-101 제어 또는 복합기 4대 과업과 무관한 모호한 지시\n\n"
-        "If multiple supported tasks are requested in one sentence, set `status: \"READY\"` and list their codes in `tasks` in exact chronological order.\n\n"
-        f"{rules.raw_markdown}"
-    )
+        return parse_korean_intent_to_dispatch(text, dispatch_id=did)
 
     try:
         parsed = eng.chat_structured_json(
-            system_prompt=sys_prompt,
-            user_prompt=f"Operator instruction: {utterance.strip()}",
+            system_prompt=STATIC_DISPATCH_SYSTEM_PROMPT,
+            user_prompt=f"Operator instruction: {text}",
             schema_name="jikji_dispatch_v1",
             json_schema=DISPATCH_VLM_JSON_SCHEMA,
             max_tokens=96,
@@ -148,38 +195,66 @@ def dispatch_korean_intent(
     except (urllib.error.URLError, TimeoutError, ValueError, KeyError, OSError):
         if mode_cfg == "vllm":
             raise
-        return parse_korean_intent_to_dispatch(utterance, dispatch_id=did)
+        return parse_korean_intent_to_dispatch(text, dispatch_id=did)
 
     status = str(parsed.get("status", "HOLD_AMBIGUOUS_OR_UNSUPPORTED"))
-    raw_tasks = parsed.get("tasks") or []
-    if status != "READY" or not raw_tasks:
+    raw_tasks = [str(a) for a in (parsed.get("tasks") or [])]
+    if status == "HOLD_AMBIGUOUS_OR_UNSUPPORTED" or not raw_tasks:
         return DispatchPayload(
             dispatch_id=did,
             command_mode=CommandMode.NATURAL_LANGUAGE_ROUTED,
             task_queue=[],
-            source_utterance=utterance.strip(),
+            source_utterance=text,
             status="HOLD_AMBIGUOUS_OR_UNSUPPORTED",
         )
 
-    atom_map: dict[str, tuple[CoreTaskCode, dict[str, str]]] = {
+    explicit_slots = _detect_explicit_toner_slots(text, upper)
+    explicit_all = _has_explicit_all_toner_keyword(text)
+
+    queue: list[TaskQueueItem] = []
+    pending_confirm = (status == "PENDING_TONER_SLOT_CONFIRM") and not explicit_slots and not explicit_all
+    single_atom_map: dict[str, tuple[CoreTaskCode, dict[str, str]]] = {
         "T1": (CoreTaskCode.TASK_1_EJECT, {}),
         "T2": (CoreTaskCode.TASK_2_ADF_COPY, {}),
-        "T3_K": (CoreTaskCode.TASK_3_TONER_WEIGH, {"toner_slot": TonerSlot.K.value}),
-        "T3_C": (CoreTaskCode.TASK_3_TONER_WEIGH, {"toner_slot": TonerSlot.C.value}),
-        "T3_M": (CoreTaskCode.TASK_3_TONER_WEIGH, {"toner_slot": TonerSlot.M.value}),
         "T3_Y": (CoreTaskCode.TASK_3_TONER_WEIGH, {"toner_slot": TonerSlot.Y.value}),
+        "T3_M": (CoreTaskCode.TASK_3_TONER_WEIGH, {"toner_slot": TonerSlot.M.value}),
+        "T3_C": (CoreTaskCode.TASK_3_TONER_WEIGH, {"toner_slot": TonerSlot.C.value}),
+        "T3_K": (CoreTaskCode.TASK_3_TONER_WEIGH, {"toner_slot": TonerSlot.K.value}),
         "T4": (CoreTaskCode.TASK_4_CASSETTE_COLLAB, {}),
     }
-    queue: list[TaskQueueItem] = []
+
     for atom in raw_tasks:
-        code, params = atom_map[str(atom)]
-        queue.append(TaskQueueItem(task_code=code, parameters=dict(params)))
+        if atom == "T3_ALL_YMCK":
+            queue.extend(_build_ymck_queue_items())
+        elif atom == "T3_UNSPEC":
+            if explicit_slots:
+                for _, slot_enum in explicit_slots:
+                    queue.append(
+                        TaskQueueItem(
+                            task_code=CoreTaskCode.TASK_3_TONER_WEIGH,
+                            parameters={"toner_slot": slot_enum.value},
+                        )
+                    )
+            elif explicit_all:
+                queue.extend(_build_ymck_queue_items())
+            else:
+                pending_confirm = True
+                queue.extend(_build_ymck_queue_items())
+        elif atom.startswith("T3_") and not explicit_slots and not explicit_all:
+            # Enforce Gate 7 invariant: if operator gave NO color and NO "all" keyword, ask first then auto Y->M->C->K!
+            if not any(q.task_code == CoreTaskCode.TASK_3_TONER_WEIGH for q in queue):
+                pending_confirm = True
+                queue.extend(_build_ymck_queue_items())
+        elif atom in single_atom_map:
+            code, params = single_atom_map[atom]
+            queue.append(TaskQueueItem(task_code=code, parameters=dict(params)))
 
     cmd_mode = CommandMode.MULTI_JOB_SEQUENCE if len(queue) > 1 else CommandMode.NATURAL_LANGUAGE_ROUTED
+    final_status = "PENDING_TONER_SLOT_CONFIRM" if pending_confirm else "READY"
     return DispatchPayload(
         dispatch_id=did,
         command_mode=cmd_mode,
         task_queue=queue,
-        source_utterance=utterance.strip(),
-        status="READY",
+        source_utterance=text,
+        status=final_status,
     )

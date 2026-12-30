@@ -438,7 +438,7 @@ flowchart TB
 > **Tier 1 `vLLM` 비간섭 3대 절대 불변칙 (`Critical-Path Isolation`)**
 > 1. **모션 중 동기 블로킹 호출 금지:** 로봇팔이 이동 중이거나 7대 접촉 소형 두뇌(`subskill_*.trt`)가 `30~50Hz` 접촉 제어를 수행하는 도중에는 **절대로 `vLLM` 응답을 기다리는 동기 호출을 걸지 않습니다.**
 > 2. **서브-스킬 바통 터치 비개입:** 단일 Task 내부의 전환(예: `Task 1`의 `시작동작 → 1-A 파지 → 1-B 빈 박스 앞 이송 → Anchor D405 리셋 → 1-C Z_stack 적층`)은 `vLLM`을 거치지 않고 **Tier 2 고속 `ROS 2 로컬 FSM`과 물리 `Sub-Verifier`가 수 밀리초 내 직접 전환**합니다.
-> 3. **정지 상태 비동기 호출 원칙:** `vLLM`은 오직 ① 작업 시작 전/완료 후 Task 디스패치, ② 비전 이상(`UNKNOWN_OBJECT`, `SCENE_BLOCKED`) 감지로 Tier 2 FSM이 로봇을 이미 안전 정지(`HOLD`)시킨 상태에서의 예외 판정, ③ `Task 3-C` 전자저울 안착·그리퍼 이완 후 정지 대기(`1.5s`) 상태에서의 LCD 다중 프레임 판독 시에만 호출됩니다.
+> 3. **정지 상태 비동기 호출 원칙:** `vLLM`은 오직 ① 작업 시작 전/완료 후 Task 디스패치, ② 비전 이상(`UNKNOWN_OBJECT`, `SCENE_BLOCKED`) 감지로 Tier 2 FSM이 로봇을 이미 안전 정지(`HOLD`)시킨 상태에서의 예외 판정, ③ `Task 3-C` 전자저울 안착·그리퍼 이완 후 정지 대기(`1.5s`) 상태에서의 LCD 다중 프레임 판독, ④ **[`ADR-007` Level 3 확장]** `OBS_* / Anchor Pose` 정착 또는 외력 컷오프 후퇴 정지 시점에서의 **1-Pass `2D 어포던스([0,1000] bbox+point) 지정 & 4축 단방향 제어·안전 파라미터 조율(`POST /v1/ground_and_parameterize`)** 시에만 호출됩니다 *(상세 계약: [`ADR-007`](../../09_결정기록_및_계약/adr/ADR_007_20261230_Level3_vLLM_2D시각어포던스_제어안전파라미터조율_및_이중비전_확정.md) 및 [`C01`](../../09_결정기록_및_계약/contracts/C01_vllm_level3_grounding_and_tuning_v1.md))*.
 
 - **교사 → `Orin vLLM` 전이 4대 지식 카테고리 (`AMP1+` Cross-Model Memory Transfer `19.3% → 45.4%` 원리 적용):**
   1. **Task 디스패치 & `Task Verifier` 전제조건 규칙:** 단일 Task 단독 실행 전 확인 사항(전면 3구역 `Mutex Lock` 해제 여부 등) 및 `Option 4` 연속 큐 실행 시 이전 Task 물리 종료 검증 기준.

@@ -1,0 +1,25 @@
+# Level 3 1-Pass 2D Visual Grounding & Tighten-Only Parameterizer (`Tier 2 Runtime -> Control Tower <-> HTTP vLLM Service`, C01 v1)
+string dispatch_id
+string subskill_id
+string target_hint
+string camera_role
+int32 retry_attempt
+string failure_context
+string first_line_status
+string roi_image_path
+string image_b64
+---
+string status                   # GROUNDED_OK | BLOCKED_HUMAN_PRESENT | FALLBACK_NOMINAL
+string target_label
+string affordance_type          # pinch_edge | center_handle | press_button | crop_roi
+int32[4] bbox_norm_1000
+int32[2] action_point_norm_1000
+float32 confidence
+float32 speed_scale             # [0.30, 1.00]
+float32 force_limit_scale       # [0.60, 1.00]
+float32[3] entry_offset_mm      # [-10.0, +10.0]
+float32 pitch_bias_deg          # [-3.0, +3.0]
+string pre_skill_assist         # NONE | PAPER_EDGE_ASSIST | GLARE_SHIFT_1CM
+string vllm_reasoning_note
+string applied_frozen_rule_id
+string response_json

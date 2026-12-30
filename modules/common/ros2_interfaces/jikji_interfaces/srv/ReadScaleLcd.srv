@@ -1,0 +1,13 @@
+# Task 3-C Zone_L Blue-Backlit Digital Scale LCD 5-Frame Parallel Majority-Voting VLM-OCR
+string dispatch_id
+string toner_slot
+string[] image_paths
+string[] images_b64
+float32[] frame_readings_g
+---
+bool accepted
+float32 consensus_weight_g
+int32 voted_frames_valid
+float32[] raw_frame_readings_g
+string retry_action             # NONE | GLARE_SHIFT_1CM_RETRY | MANUAL_OPERATOR_CONFIRM
+string engine_backend

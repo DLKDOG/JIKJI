@@ -27,8 +27,8 @@ gripper_hw:
 cameras:
   d405_gripper:
     ros_namespace: "/jikji/d405"
-    width: 848
-    height: 480
+    width: 1280
+    height: 720
     fps: 30
     align_depth: true
     max_exposure_us: 9000
@@ -50,5 +50,5 @@ cameras:
     qos_reliability: "BEST_EFFORT"
     on_camera_people_detection: true
 
-perception_backend: "trt_student"   # Swap with "aruco_stub" during W1~W2 bring-up
+perception_backend: "trt_student"   # Unified real-part perception (`DualTierVisualGrounder`: TRT student + Level 3 vLLM; `aruco_stub` is unit-test mock only)
 hardware_adapter: "hardware_real"

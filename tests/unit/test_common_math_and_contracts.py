@@ -104,7 +104,8 @@ def test_orthogonal_host_x_mode_runtime_config_matrix(host: str, mode: str) -> N
     ctx = load_runtime_config(host=host, mode=mode)
     assert ctx.host == host
     assert ctx.mode == mode
-    assert ctx.config["project"]["target_device"] == "color_laser_mfp"
+    assert ctx.config["project"]["target_device"] == TARGET_DEVICE
+    assert TARGET_DEVICE == "hp_color_laser_mfp_179"
     assert ctx.config["vllm_service"]["model_id"] == "Qwen/Qwen3-VL-4B-Instruct"
     expected_util = 0.21 if host == "dgx_spark" else 0.40
     assert float(ctx.config["vllm_service"]["gpu_memory_utilization"]) == expected_util

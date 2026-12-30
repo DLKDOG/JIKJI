@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="UTF-8" />
-  <title>JIKJI Mission Control V1.0</title>
+  <title>JIKJI Mission Control — HP Color Laser MFP 179 series</title>
   <style>
     body { font-family: system-ui, sans-serif; background: #0f172a; color: #f8fafc; margin: 24px; }
     .statusbar { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
@@ -13,6 +13,9 @@
     button:hover { background: #1d4ed8; }
     .confirm-btn { background: #16a34a; font-size: 1.05rem; font-weight: 700; text-align: center; padding: 14px; }
     .confirm-btn:disabled { background: #475569; cursor: not-allowed; }
+    .ymck-box { background: #422006; border: 1px solid #f59e0b; border-radius: 8px; padding: 10px; margin: 8px 0; display: none; }
+    .ymck-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .ymck-row button { width: auto; flex: 1; text-align: center; background: #d97706; padding: 8px 10px; }
     input, select { background: #0f172a; color: #f8fafc; border: 1px solid #475569; border-radius: 6px; padding: 8px 10px; width: 100%; box-sizing: border-box; margin-bottom: 8px; }
     table { width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 8px; }
     th, td { border-bottom: 1px solid #334155; padding: 6px; text-align: left; }
@@ -20,8 +23,9 @@
   </style>
 </head>
 <body>
-  <h1>JIKJI Mission Control — 컬러 레이저 복합기 자율 관리 관제탑 (V1.0)</h1>
+  <h1>JIKJI Mission Control — HP Color Laser MFP 179 series 자율 관리 관제탑 (V1.0)</h1>
   <div class="statusbar">
+    <span class="badge" id="b-device">Device: HP Color Laser MFP 179 series</span>
     <span class="badge" id="b-ros2">ROS 2: 확인 중</span>
     <span class="badge" id="b-vllm">Qwen3-VL: 확인 중</span>
     <span class="badge" id="b-task">Active Task: IDLE</span>
@@ -34,21 +38,33 @@
       <h2>모드 A · 4대 Core Task 원클릭 실행 (vLLM 무관 100% 동작)</h2>
       <button onclick="dispatchModeA('TASK_1_EJECT')">Task 1 · 배지 출력물 수거 (Zone C → Zone R)</button>
       <button onclick="dispatchModeA('TASK_2_ADF_COPY')">Task 2 · 상단 ADF 원고 투입 및 복사</button>
-      <label for="toner-slot">Task 3 토너 슬롯 선택:</label>
+      <label for="toner-slot">Task 3 토너 슬롯 선택 (전체 측정 표준 순서: Y → M → C → K):</label>
       <select id="toner-slot">
-        <option value="K">K (블랙)</option>
-        <option value="C">C (시안)</option>
-        <option value="M">M (마젠타)</option>
-        <option value="Y">Y (옐로)</option>
+        <option value="Y">Y (옐로 · W2092A)</option>
+        <option value="M">M (마젠타 · W2093A)</option>
+        <option value="C">C (시안 · W2091A)</option>
+        <option value="K">K (블랙 · W2090A)</option>
       </select>
       <button onclick="dispatchToner()">Task 3 · 토너 인출 · 전자저울 계량 · 재장착</button>
-      <button onclick="dispatchModeA('TASK_4_CASSETTE_COLLAB')">Task 4 · 하단 급지 카세트 협업 보충</button>
+      <button onclick="dispatchModeA('TASK_4_CASSETTE_COLLAB')">Task 4 · 하단 급지 카세트(용지함 1) 협업 보충</button>
     </div>
 
     <div class="card">
-      <h2>모드 B/C · Qwen3-VL 한국어 자연어 작업 지시</h2>
-      <input id="nl-input" type="text" placeholder="예: ADF 복사하고 시안 토너 무게도 측정해줘" />
+      <h2>모드 B/C · Qwen3-VL 한국어 자연어 작업 지시 (일상어·주문어·정식어 지원)</h2>
+      <input id="nl-input" type="text" placeholder="예: 마젠타 빼서 무게 재줘 / 밑에 종이통 열어줘 / 토너 잔량 확인해" />
       <button style="text-align:center;" onclick="dispatchModeB()">자연어 디스패치 전송</button>
+
+      <div id="ymck-box" class="ymck-box">
+        <div id="ymck-msg">색상 선택 대기 중...</div>
+        <div class="ymck-row">
+          <button onclick="confirmTonerSlot('Y')">Y(옐로)</button>
+          <button onclick="confirmTonerSlot('M')">M(마젠타)</button>
+          <button onclick="confirmTonerSlot('C')">C(시안)</button>
+          <button onclick="confirmTonerSlot('K')">K(블랙)</button>
+          <button onclick="confirmTonerSlot('ALL_YMCK')">즉시 Y→M→C→K 전체</button>
+          <button style="background:#64748b;" onclick="confirmTonerSlot('CANCEL')">취소</button>
+        </div>
+      </div>
 
       <h2 style="margin-top:18px;">Task 4 · Zone H 이중 확인 하드웨어 인터락</h2>
       <p id="t4-info">S2 대기 진입 시 하위 Robot Runtime이 발급한 s2_latch_token이 활성화됩니다.</p>
@@ -57,7 +73,10 @@
     </div>
 
     <div class="card">
-      <h2>Task 3-C · 4색(K/C/M/Y) 토너 무게 및 잔량 DB</h2>
+      <h2>Level 3 · Qwen3-VL 시각 어포던스 &amp; 파라미터 조율 (ADR-007 / C02 Ontology)</h2>
+      <pre id="l3-panel">서브-스킬 진입 대기 중 (16 Canonical IDs Enum | Tighten-Only: speed∈[0.30,1.00], force∈[0.60,1.00])</pre>
+
+      <h2 style="margin-top:18px;">Task 3-C · 4색(Y→M→C→K) 토너 무게 및 잔량 DB</h2>
       <p>REINSERT_OK (&gt;=20%) | LOW_TONER_ALERT (15~20%) | REPLACE_RECOMMENDED (&lt;15%)</p>
       <table>
         <thead>
@@ -72,6 +91,9 @@
     let latestS2Token = null;
 
     function renderState(st) {
+      if (st.target_device_display_name) {
+        document.getElementById('b-device').textContent = `Device: ${st.target_device_display_name}`;
+      }
       document.getElementById('b-ros2').textContent = `ROS 2: ${st.ros2_bridge_active ? 'ONLINE' : 'STANDALONE'}`;
       document.getElementById('b-vllm').textContent = `Qwen3-VL: ${st.vllm_online ? 'ONLINE' : 'OFFLINE (Mode A OK)'}`;
       const rt = st.runtime || {};
@@ -81,6 +103,27 @@
       latestS2Token = st.active_s2_token || null;
       document.getElementById('t4-info').textContent =
         `State: ${rt.task4_state || 'IDLE'} | Token: ${latestS2Token || 'NONE'} | Clear: ${rt.continuous_clear_sec || 0}s`;
+
+      const pBox = document.getElementById('ymck-box');
+      if (st.pending_toner_confirm) {
+        pBox.style.display = 'block';
+        document.getElementById('ymck-msg').textContent =
+          `${st.pending_toner_confirm.prompt_ko} (남은 시간: ${st.pending_toner_confirm.remaining_sec}초)`;
+      } else {
+        pBox.style.display = 'none';
+      }
+
+      const l3 = st.last_grounding_tuning || rt.last_grounding_tuning;
+      if (l3) {
+        const g = l3.grounding_2d || {};
+        const t = l3.runtime_tuning || {};
+        document.getElementById('l3-panel').textContent =
+          `SubSkill: ${l3.subskill_id} | Status: ${l3.status}\n` +
+          `Canonical Target: ${g.target_label || 'nominal_anchor'} (${g.affordance_type || '-'})\n` +
+          `Point[0..1000]: ${JSON.stringify(g.action_point_norm_1000 || null)} | BBox: ${JSON.stringify(g.bbox_norm_1000 || null)}\n` +
+          `Speed×${t.speed_scale} | Force×${t.force_limit_scale} | Offset(mm): ${JSON.stringify(t.entry_offset_mm)} | Pitch: ${t.pitch_bias_deg}°\n` +
+          `PreAssist: ${t.pre_skill_assist} | Rule: ${l3.applied_frozen_rule_id}`;
+      }
 
       const tbody = document.getElementById('toner-tbody');
       tbody.innerHTML = (st.recent_toner_records || []).map(r =>
@@ -98,6 +141,7 @@
     function dispatchModeA(taskCode, parameters = {}) { return postJson('/api/dispatch', { mode: 'A', task_code: taskCode, parameters }); }
     function dispatchToner() { return dispatchModeA('TASK_3_TONER_WEIGH', { toner_slot: document.getElementById('toner-slot').value }); }
     function dispatchModeB() { return postJson('/api/dispatch', { mode: 'B', utterance: document.getElementById('nl-input').value }); }
+    function confirmTonerSlot(choice) { return postJson('/api/toner_slot_confirm', { choice }); }
     function confirmTask4() { return postJson('/api/operator_confirm', { s2_latch_token: latestS2Token }); }
 
     const es = new EventSource('/api/events');

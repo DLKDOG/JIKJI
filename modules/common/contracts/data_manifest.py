@@ -44,6 +44,92 @@ class DataPoolBundleManifest:
     notes: str = ""
 
 
+@dataclass
+class RawCaptureSessionManifest:
+    """Single Folder Handoff Contract between `robo_pendant` capture and `team6_JIKJI` processing (ADR-003)."""
+
+    session_id: str
+    capture_kind: str = "vision_sweep"  # "vision_sweep" | "scale_lcd_burst" | "exception_scene" | "contact_50hz"
+    zone_id: str = "Zone_C"
+    target_name: str = "unknown_target"
+    target_state: str = "nominal"
+    active_cameras: list[str] = field(default_factory=lambda: ["d405"])
+    camera_axis_convention: str = "opencv_optical_x_right_y_down_z_fwd"
+    robot_pose_frame: str = "link_6"
+    optical_lock_applied: bool = True
+    gt_weight_g: float | None = None
+    expected_vllm_decision: str | None = None
+    first_line_safety_status: str | None = None
+    subskill_id: str | None = None
+    target_device: str = TARGET_DEVICE
+    notes: str = ""
+
+
+def parse_raw_capture_session_manifest(
+    payload: dict[str, Any],
+    *,
+    strict: bool = False,
+) -> tuple[RawCaptureSessionManifest, list[str]]:
+    """Parse `session_meta.json` (or legacy `capture_session.json`) in Permissive-First mode."""
+    warnings: list[str] = []
+    session_id = str(payload.get("session_id") or payload.get("clip_id") or "unnamed_session")
+    capture_kind = str(payload.get("capture_kind") or "vision_sweep")
+
+    cams_raw = payload.get("active_cameras")
+    if isinstance(cams_raw, list) and cams_raw:
+        cams = [str(c) for c in cams_raw]
+    elif payload.get("camera_id"):
+        cams = [str(payload["camera_id"])]
+    else:
+        cams = ["d405"]
+        warnings.append("No active_cameras specified in session_meta.json; defaulting to ['d405'].")
+
+    axis_conv = str(payload.get("camera_axis_convention") or "opencv_optical_x_right_y_down_z_fwd")
+    if axis_conv != "opencv_optical_x_right_y_down_z_fwd":
+        warnings.append(
+            f"Non-standard camera_axis_convention={axis_conv!r}; expected 'opencv_optical_x_right_y_down_z_fwd'."
+        )
+
+    pose_frame = str(payload.get("robot_pose_frame") or "link_6")
+    if pose_frame not in ("link_6", "tool0", "flange"):
+        warnings.append(f"robot_pose_frame={pose_frame!r} is not flange/link_6; check TCP offset consistency.")
+
+    optical_lock = bool(payload.get("optical_lock_applied", True))
+    if not optical_lock:
+        warnings.append("Camera optical lock (manual WB / exposure cap / D455f Emitter ON) was not marked applied.")
+
+    gt_w_raw = payload.get("gt_weight_g")
+    gt_weight_g = float(gt_w_raw) if gt_w_raw is not None else None
+    if capture_kind == "scale_lcd_burst" and gt_weight_g is None:
+        warnings.append("scale_lcd_burst session is missing gt_weight_g ground-truth weight.")
+
+    if strict and warnings:
+        raise ValueError("Strict RawCaptureSessionManifest validation failed: " + "; ".join(warnings))
+
+    manifest = RawCaptureSessionManifest(
+        session_id=session_id,
+        capture_kind=capture_kind,
+        zone_id=str(payload.get("zone_id") or "Zone_C"),
+        target_name=str(payload.get("target_name") or "unknown_target"),
+        target_state=str(payload.get("target_state") or "nominal"),
+        active_cameras=cams,
+        camera_axis_convention=axis_conv,
+        robot_pose_frame=pose_frame,
+        optical_lock_applied=optical_lock,
+        gt_weight_g=gt_weight_g,
+        expected_vllm_decision=(
+            str(payload["expected_vllm_decision"]) if payload.get("expected_vllm_decision") else None
+        ),
+        first_line_safety_status=(
+            str(payload["first_line_safety_status"]) if payload.get("first_line_safety_status") else None
+        ),
+        subskill_id=str(payload["subskill_id"]) if payload.get("subskill_id") else None,
+        target_device=str(payload.get("target_device") or TARGET_DEVICE),
+        notes=str(payload.get("notes") or ""),
+    )
+    return manifest, warnings
+
+
 def parse_micro_seed_manifest(
     payload: dict[str, Any],
     *,

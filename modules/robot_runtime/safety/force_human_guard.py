@@ -1,12 +1,12 @@
-"""[Safety Layer 3 & Unified Wrapper] Tool CoM check, Per-SubSkill `TCP -Z` Force Backoff, 0ms Human Lock."""
+"""[Safety Layer 3 & Unified Wrapper] Tool CoM check, Per-SubSkill `TCP -Z` Force Backoff, 0ms Human Lock, Tighten-Only Tuning."""
 from __future__ import annotations
 
 from typing import Any, Sequence
 import numpy as np
 
 from modules.common.contracts.skill_specs import SubSkillSpec, get_subskill_spec
-from modules.common.contracts.tier1_schemas import SceneSafetyStatus
-from modules.common.math3d.transforms import pose_zyz_to_se3, se3_to_pose_zyz
+from modules.common.contracts.tier1_schemas import SceneSafetyStatus, SkillRuntimeTuning
+from modules.common.math3d.transforms import pose_zyz_to_se3, rotvec_rad_to_matrix, se3_to_pose_zyz
 from modules.robot_runtime.safety.kinematic_clamp import KinematicStepClamp
 from modules.robot_runtime.safety.workspace_guard import WorkspaceAndSphereGuard
 
@@ -36,16 +36,24 @@ class ForceAndHumanGuard:
     def update_scene_status(self, status: SceneSafetyStatus) -> None:
         self.scene_status = status
 
-    def verify_safe_to_move(self, subskill_id: str | None = None, measured_force_n: float = 0.0) -> tuple[bool, float]:
-        """Return `(force_exceeded, limit_n)` or raise immediately on `HUMAN_PRESENT` / missing payload profile."""
+    def verify_safe_to_move(
+        self,
+        subskill_id: str | None = None,
+        measured_force_n: float = 0.0,
+        *,
+        force_limit_scale: float = 1.0,
+    ) -> tuple[bool, float]:
+        """Return `(force_exceeded, effective_limit_n)` with tighten-only `[0.60, 1.00]` scaling or raise on `HUMAN_PRESENT`."""
         if self.scene_status == SceneSafetyStatus.HUMAN_PRESENT:
             raise SafetyCutoffError("0ms IMMEDIATE SAFETY LOCK: HUMAN_PRESENT active in workcell!")
         if not self.active_payload_profile:
             raise SafetyCutoffError("Missing registered tool payload/CoM profile!")
         if subskill_id is None:
             return False, 30.0
-        limit_n = float(self.force_limits_n.get(subskill_id, get_subskill_spec(subskill_id).force_cutoff_n))
-        return float(measured_force_n) > limit_n, limit_n
+        base_limit_n = float(self.force_limits_n.get(subskill_id, get_subskill_spec(subskill_id).force_cutoff_n))
+        safe_scale = max(0.60, min(1.00, float(force_limit_scale)))
+        effective_limit_n = round(base_limit_n * safe_scale, 3)
+        return float(measured_force_n) > effective_limit_n, effective_limit_n
 
     def compute_backoff_pose_zyz(self, current_pose_zyz: Sequence[float], spec: SubSkillSpec) -> list[float]:
         """Retreat 10mm along `TCP -Z` (opposite of approach axis) or `backoff_dir_base_override` (ADR-002 Gate 5-A)."""
@@ -88,6 +96,28 @@ class HardwareSafetyWrapper:
         self.layer2.check_segment_1mm(current_pose_zyz, target_pose_zyz, keepout_planes=keepout_planes)
         return [float(v) for v in target_pose_zyz]
 
+    def apply_pre_contact_tuning_pose(
+        self,
+        anchor_pose_zyz: Sequence[float],
+        runtime_tuning: SkillRuntimeTuning | None,
+        *,
+        keepout_planes: Sequence[tuple[Sequence[float], float]] = (),
+    ) -> list[float]:
+        """Apply tighten-only `entry_offset_mm` (`+-10mm`) & `pitch_bias_deg` (`+-3deg`) with `1mm` sphere collision check."""
+        self.layer3.verify_safe_to_move()
+        if runtime_tuning is None:
+            return [float(v) for v in anchor_pose_zyz]
+        safe_t = runtime_tuning.clamp_tighten_only()
+        t_anc = pose_zyz_to_se3(anchor_pose_zyz)
+        t_tuned = np.eye(4, dtype=np.float64)
+        offset_m = np.asarray(safe_t.entry_offset_mm, dtype=np.float64) / 1000.0
+        t_tuned[:3, 3] = t_anc[:3, 3] + offset_m
+        pitch_rad = np.deg2rad(float(safe_t.pitch_bias_deg))
+        t_tuned[:3, :3] = t_anc[:3, :3] @ rotvec_rad_to_matrix([0.0, pitch_rad, 0.0])
+        tuned_pose = se3_to_pose_zyz(t_tuned)
+        self.layer2.check_segment_1mm(anchor_pose_zyz, tuned_pose, keepout_planes=keepout_planes)
+        return tuned_pose
+
     def filter_micro_step(
         self,
         *,
@@ -97,9 +127,18 @@ class HardwareSafetyWrapper:
         measured_force_n: float,
         within_contact_3cm: bool = True,
         keepout_planes: Sequence[tuple[Sequence[float], float]] = (),
+        runtime_tuning: SkillRuntimeTuning | None = None,
     ) -> dict[str, Any]:
         spec = get_subskill_spec(subskill_id)
-        force_exceeded, limit_n = self.layer3.verify_safe_to_move(subskill_id, measured_force_n)
+        safe_t = runtime_tuning.clamp_tighten_only() if runtime_tuning is not None else None
+        sp_scale = safe_t.speed_scale if safe_t is not None else 1.0
+        fl_scale = safe_t.force_limit_scale if safe_t is not None else 1.0
+
+        force_exceeded, limit_n = self.layer3.verify_safe_to_move(
+            subskill_id,
+            measured_force_n,
+            force_limit_scale=fl_scale,
+        )
         if force_exceeded:
             backoff_pose = self.layer3.compute_backoff_pose_zyz(current_pose_zyz, spec)
             self.layer2.check_segment_1mm(current_pose_zyz, backoff_pose, keepout_planes=keepout_planes)
@@ -109,19 +148,24 @@ class HardwareSafetyWrapper:
                 "speed_mps": self.layer1.max_contact_speed_mps,
                 "clamped": True,
                 "force_limit_n": limit_n,
+                "applied_speed_scale": sp_scale,
+                "applied_force_limit_scale": fl_scale,
             }
 
         clamped_pose, was_clamped = self.layer1.clamp_step(
             current_pose_zyz,
             proposed_pose_zyz,
-            step_pos_override_m=spec.max_step_pos_mm / 1000.0,
+            step_pos_override_m=(spec.max_step_pos_mm / 1000.0) * sp_scale,
             step_rot_override_deg=spec.max_step_rot_deg,
         )
         self.layer2.check_segment_1mm(current_pose_zyz, clamped_pose, keepout_planes=keepout_planes)
+        nominal_cap = self.layer1.max_contact_speed_mps if within_contact_3cm else self.layer1.max_free_speed_mps
         return {
             "status": "OK",
             "command_pose_zyz": clamped_pose,
-            "speed_mps": self.layer1.cap_speed_mps(None, within_contact_3cm=within_contact_3cm),
+            "speed_mps": round(self.layer1.cap_speed_mps(nominal_cap * sp_scale, within_contact_3cm=within_contact_3cm), 5),
             "clamped": was_clamped,
             "force_limit_n": limit_n,
+            "applied_speed_scale": sp_scale,
+            "applied_force_limit_scale": fl_scale,
         }

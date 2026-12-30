@@ -1,8 +1,7 @@
-"""JIKJI Mission Control Single-Process Web/SSE + Embedded ROS 2 Control Tower (`ADR-002 Gates 4-A & 4-B`).
+"""JIKJI Mission Control Single-Process Web/SSE + Embedded ROS 2 Control Tower (`ADR-002`, `ADR-007`, `ADR-008`).
 
 Zero external web dependencies (`stdlib ThreadingHTTPServer` + `10Hz` Server-Sent Events `/api/events` + REST `POST`),
-embedding `EmbeddedControlTowerRosBridge` in a background thread so `/usr/bin/python3` runs Web UI + ROS 2 + SQLite
-in one process with zero FastAPI/PEP-668 installation friction.
+including `Gate 7` unspecified toner color confirmation with configurable auto-proceed (`Y -> M -> C -> K`) timer.
 """
 from __future__ import annotations
 
@@ -14,8 +13,15 @@ import threading
 import time
 from typing import Any
 
-from modules.common.contracts.tier1_schemas import SceneSafetyStatus
+from modules.common.contracts.ontology import load_workcell_ontology
+from modules.common.contracts.tier1_schemas import (
+    CommandMode,
+    DispatchPayload,
+    SceneSafetyStatus,
+    TaskQueueItem,
+)
 from modules.common.runtime_env.resolver import load_runtime_config
+from modules.common.workcell.zones import CoreTaskCode, TARGET_DEVICE, TARGET_DEVICE_DISPLAY_NAME
 from modules.control_tower.orchestrator.dispatch_manager import DispatchManager
 from modules.control_tower.orchestrator.operator_gate import OperatorConfirmGate
 from modules.control_tower.orchestrator.vllm_client import VllmHttpClient
@@ -28,11 +34,25 @@ FRONTEND_INDEX = Path(__file__).resolve().parent / "frontend" / "index.html"
 
 
 class MissionControlApp:
-    """Single-process Tier-1 Control Tower core (Mode A 100% alive even when `vllm_service` is OFF)."""
+    """Single-process Tier-1 Control Tower core (`HP Color Laser MFP 179 series`)."""
 
-    def __init__(self, db_dir: Path | None = None, *, enable_ros2: bool = False, vllm_url: str | None = None) -> None:
+    def __init__(
+        self,
+        db_dir: Path | None = None,
+        *,
+        enable_ros2: bool = False,
+        vllm_url: str | None = None,
+        unspec_toner_timeout_sec: float | None = None,
+    ) -> None:
         self._lock = threading.RLock()
         ctx = load_runtime_config()
+        ont = load_workcell_ontology()
+        self.ontology = ont
+        self.unspec_toner_timeout_sec = (
+            float(unspec_toner_timeout_sec)
+            if unspec_toner_timeout_sec is not None
+            else float(ont.unspec_confirm_timeout_sec)
+        )
         client = VllmHttpClient(endpoint_url=vllm_url or ctx.vllm_url)
         self.dispatcher = DispatchManager(vllm_client=client)
         self.operator_gate = OperatorConfirmGate()
@@ -46,23 +66,130 @@ class MissionControlApp:
             "continuous_clear_sec": 0.0,
         }
         self.last_dispatch: dict[str, Any] | None = None
+        self.last_grounding_tuning: dict[str, Any] | None = None
+        self._pending_toner_confirm: dict[str, Any] | None = None
+        self._pending_toner_timer: threading.Timer | None = None
+
         self.ros_bridge = EmbeddedControlTowerRosBridge(
             vllm_client=client,
             toner_repo=self.toner_repo,
             on_runtime_status=self.ingest_runtime_status,
+            on_grounding_tuning=self.ingest_grounding_tuning,
         )
         self.ros2_active = self.ros_bridge.start_in_background() if enable_ros2 else False
+
+    def _cancel_pending_toner_timer_locked(self) -> None:
+        if self._pending_toner_timer is not None:
+            self._pending_toner_timer.cancel()
+            self._pending_toner_timer = None
+
+    def _build_ready_toner_payload(
+        self,
+        dispatch_id: str,
+        slots: list[str],
+        source_utterance: str,
+    ) -> DispatchPayload:
+        items = [
+            TaskQueueItem(task_code=CoreTaskCode.TASK_3_TONER_WEIGH, parameters={"toner_slot": s})
+            for s in slots
+        ]
+        mode = CommandMode.MULTI_JOB_SEQUENCE if len(items) > 1 else CommandMode.NATURAL_LANGUAGE_ROUTED
+        return DispatchPayload(
+            dispatch_id=dispatch_id,
+            command_mode=mode,
+            task_queue=items,
+            source_utterance=source_utterance,
+            status="READY",
+        )
+
+    def _on_unspec_toner_timeout(self, dispatch_id: str) -> None:
+        """ADR-008 Gate 7: If operator gives no slot answer within timeout, auto-measure all 4 toners in Y->M->C->K order."""
+        with self._lock:
+            pending = self._pending_toner_confirm
+            if pending is None or pending.get("dispatch_id") != dispatch_id:
+                return
+            slots = list(pending["auto_order"])
+            utterance = str(pending.get("source_utterance", "AUTO_YMCK_TIMEOUT"))
+            self._pending_toner_confirm = None
+            self._pending_toner_timer = None
+
+        payload = self._build_ready_toner_payload(dispatch_id, slots, utterance)
+        ros_sent, ros_note = self.ros_bridge.send_dispatch_async(payload)
+        with self._lock:
+            self.last_dispatch = {
+                "dispatch": payload.to_dict(),
+                "forwarded_to_ros2_runtime": ros_sent,
+                "bridge_note": ros_note,
+                "auto_triggered_ymck_after_timeout": True,
+            }
+
+    def handle_toner_slot_confirm_request(self, body: dict[str, Any]) -> dict[str, Any]:
+        choice = str(body.get("choice", "ALL_YMCK")).strip().upper()
+        with self._lock:
+            pending = self._pending_toner_confirm
+            if pending is None:
+                return {"accepted": False, "reason": "NO_PENDING_TONER_CONFIRM"}
+            did = str(pending["dispatch_id"])
+            utterance = str(pending.get("source_utterance", ""))
+            auto_order = list(pending["auto_order"])
+            self._cancel_pending_toner_timer_locked()
+            self._pending_toner_confirm = None
+
+        if choice == "CANCEL":
+            res = {"accepted": True, "choice": "CANCEL", "dispatch_id": did, "status": "CANCELLED_BY_OPERATOR"}
+            with self._lock:
+                self.last_dispatch = res
+            return res
+
+        slots = auto_order if choice in ("ALL", "ALL_YMCK") else ([choice] if choice in ("Y", "M", "C", "K") else auto_order)
+        payload = self._build_ready_toner_payload(did, slots, utterance)
+        ros_sent, ros_note = self.ros_bridge.send_dispatch_async(payload)
+        out = {
+            "accepted": True,
+            "choice": choice,
+            "selected_slots": slots,
+            "dispatch": payload.to_dict(),
+            "forwarded_to_ros2_runtime": ros_sent,
+            "bridge_note": ros_note,
+        }
+        with self._lock:
+            self.last_dispatch = out
+        return out
 
     def ingest_runtime_status(self, snap: dict[str, Any]) -> None:
         """Ingest `10Hz MissionStatus` from `Robot Runtime` (including authoritative `s2_latch_token` SSOT)."""
         with self._lock:
             self.runtime_snapshot = dict(snap)
+            if isinstance(snap.get("last_grounding_tuning"), dict):
+                self.last_grounding_tuning = dict(snap["last_grounding_tuning"])
             raw_safety = str(snap.get("safety_state", "CLEAR"))
             try:
                 self.zone_h_status = SceneSafetyStatus(raw_safety)
             except ValueError:
                 self.zone_h_status = SceneSafetyStatus.CLEAR
             self.operator_gate.sync_from_runtime_ssot(snap.get("s2_latch_token"), self.zone_h_status)
+
+    def ingest_grounding_tuning(self, l3_dict: dict[str, Any]) -> None:
+        with self._lock:
+            self.last_grounding_tuning = dict(l3_dict)
+
+    def handle_grounding_preview_request(self, body: dict[str, Any]) -> dict[str, Any]:
+        with self._lock:
+            first_status = self.zone_h_status
+        l3 = self.dispatcher.vllm_client.request_grounding_and_tuning(
+            dispatch_id=str(body.get("dispatch_id", "disp_preview")),
+            subskill_id=str(body.get("subskill_id", "3-D")),
+            target_hint=str(body.get("target_hint", "")),
+            camera_role=str(body.get("camera_role", "d405_gripper")),
+            retry_attempt=int(body.get("retry_attempt", 0)),
+            failure_context=str(body.get("failure_context", "")),
+            first_line_status=first_status,
+            roi_image_path=body.get("roi_image_path") or body.get("image_path"),
+            image_b64=body.get("image_b64"),
+        )
+        out = l3.to_dict()
+        self.ingest_grounding_tuning(out)
+        return out
 
     def handle_dispatch_request(self, body: dict[str, Any]) -> dict[str, Any]:
         mode = str(body.get("mode", "A")).strip().upper()
@@ -76,6 +203,39 @@ class MissionControlApp:
         else:
             ordered = [(item["task_code"], dict(item.get("parameters") or {})) for item in body.get("tasks", [])]
             payload = self.dispatcher.build_mode_c_sequence(ordered)
+
+        if payload.status == "PENDING_TONER_SLOT_CONFIRM":
+            order_list = list(self.ontology.canonical_full_toner_order)
+            now = time.monotonic()
+            with self._lock:
+                self._cancel_pending_toner_timer_locked()
+                self._pending_toner_confirm = {
+                    "dispatch_id": payload.dispatch_id,
+                    "source_utterance": payload.source_utterance,
+                    "auto_order": order_list,
+                    "timeout_sec": self.unspec_toner_timeout_sec,
+                    "deadline_monotonic": now + self.unspec_toner_timeout_sec,
+                    "prompt_ko": (
+                        f"특정 토너 색상이 지정되지 않았습니다. 색상을 선택하거나 응답하지 않으면 "
+                        f"{self.unspec_toner_timeout_sec:.0f}초 후 {' → '.join(order_list)} 순서로 4색 전체를 측정합니다."
+                    ),
+                }
+                timer = threading.Timer(self.unspec_toner_timeout_sec, self._on_unspec_toner_timeout, args=(payload.dispatch_id,))
+                timer.daemon = True
+                self._pending_toner_timer = timer
+                timer.start()
+
+            result = {
+                "dispatch": payload.to_dict(),
+                "forwarded_to_ros2_runtime": False,
+                "awaiting_toner_slot_confirm": True,
+                "auto_ymck_timeout_sec": self.unspec_toner_timeout_sec,
+                "auto_order": order_list,
+                "bridge_note": "AWAITING_TONER_SLOT_CONFIRM_OR_AUTO_YMCK",
+            }
+            with self._lock:
+                self.last_dispatch = result
+            return result
 
         ros_sent, ros_note = (False, "SKIPPED_NOT_READY")
         if payload.status == "READY" and payload.task_queue:
@@ -108,17 +268,34 @@ class MissionControlApp:
             zone_h = self.zone_h_status.value
             tok = self.operator_gate.active_s2_token
             last_disp = self.last_dispatch
+            last_l3 = self.last_grounding_tuning
+            pending_view: dict[str, Any] | None = None
+            if self._pending_toner_confirm is not None:
+                rem = max(0.0, float(self._pending_toner_confirm["deadline_monotonic"]) - time.monotonic())
+                pending_view = {
+                    "dispatch_id": self._pending_toner_confirm["dispatch_id"],
+                    "auto_order": self._pending_toner_confirm["auto_order"],
+                    "remaining_sec": round(rem, 1),
+                    "prompt_ko": self._pending_toner_confirm["prompt_ko"],
+                }
         return {
+            "target_device": TARGET_DEVICE,
+            "target_device_display_name": TARGET_DEVICE_DISPLAY_NAME,
             "vllm_online": self.dispatcher.vllm_client.is_healthy(),
             "ros2_bridge_active": self.ros2_active,
             "zone_h_status": zone_h,
             "active_s2_token": tok,
+            "pending_toner_confirm": pending_view,
             "runtime": snap,
             "last_dispatch": last_disp,
+            "last_grounding_tuning": last_l3,
             "recent_toner_records": self.toner_repo.list_recent(limit=8),
         }
 
     def close(self) -> None:
+        with self._lock:
+            self._cancel_pending_toner_timer_locked()
+            self._pending_toner_confirm = None
         self.ros_bridge.stop()
 
 
@@ -140,7 +317,6 @@ def create_http_server(app: MissionControlApp, host: str = "0.0.0.0", port: int 
                 self._send_json(200, app.get_dashboard_state())
                 return
             if self.path == "/api/events":
-                # 10Hz Server-Sent Events (SSE) real-time push stream
                 self.send_response(200)
                 self.send_header("Content-Type", "text/event-stream; charset=utf-8")
                 self.send_header("Cache-Control", "no-cache")
@@ -172,6 +348,13 @@ def create_http_server(app: MissionControlApp, host: str = "0.0.0.0", port: int 
             if self.path == "/api/dispatch":
                 self._send_json(200, app.handle_dispatch_request(body))
                 return
+            if self.path == "/api/toner_slot_confirm":
+                out = app.handle_toner_slot_confirm_request(body)
+                self._send_json(200 if out.get("accepted") else 409, out)
+                return
+            if self.path == "/api/ground_preview":
+                self._send_json(200, app.handle_grounding_preview_request(body))
+                return
             if self.path == "/api/operator_confirm":
                 out = app.handle_operator_confirm_request(body)
                 self._send_json(200 if out["accepted"] else 409, out)
@@ -192,7 +375,7 @@ def main(argv: list[str] | None = None) -> int:
     srv = create_http_server(app, host=args.host, port=args.port)
     print(
         f"[control_tower] JIKJI Mission Control UI active on http://{args.host}:{args.port} "
-        f"(ros2_embedded={app.ros2_active})",
+        f"(device={TARGET_DEVICE_DISPLAY_NAME}, ros2_embedded={app.ros2_active})",
         flush=True,
     )
     try:

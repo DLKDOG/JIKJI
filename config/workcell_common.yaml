@@ -4,7 +4,8 @@
 schema_version: "1.0"
 project:
   name: "team6_JIKJI"
-  target_device: "color_laser_mfp"
+  target_device: "hp_color_laser_mfp_179"
+  target_device_display_name: "HP Color Laser MFP 179 series"
   robot_model: "doosan_e0509_single_arm"
   gripper_model: "robotis_rh_p12_rn_silicone_pad"
 
@@ -52,10 +53,13 @@ tool_payload_profiles:
     mass_kg: 0.860
     com_flange_m: [0.012, -0.008, 0.095]
   holding_toner_cartridge:
-    mass_kg: 1.340
+    mass_kg: 1.303   # 0.860 kg empty tool + 0.4429 kg max measured K toner (mean ~0.420 kg)
     com_flange_m: [0.010, -0.006, 0.135]
+  holding_empty_cassette:
+    mass_kg: 1.317   # 0.860 kg empty tool + 0.4568 kg measured empty cassette (0 sheets)
+    com_flange_m: [0.014, -0.005, 0.150]
   holding_loaded_cassette:
-    mass_kg: 1.660
+    mass_kg: 1.772   # 0.860 kg + 0.9118 kg (100 sheets @ 4.55 g/sheet; 50 sheets=1.544 kg, 150 sheets=1.999 kg)
     com_flange_m: [0.015, -0.005, 0.160]
 
 standard_tcps:
@@ -93,19 +97,35 @@ safety:
     "3-D": 20.0
     "4-B": 28.0
 
+grounding_policy:
+  mode: "hybrid"                     # "hybrid" (YOLO 10ms + Qwen3-VL fallback/retry) | "vllm_primary" (W1~W3 bootstrap) | "yolo_only"
+  yolo_min_confidence: 0.65
+  anchor_envelope_radius_mm: 30.0    # Reject 3D grounded points outside expected Anchor +-30.0 mm
+  depth_patch_radius_px: 3           # 7x7 window around action_point_2d
+  depth_foreground_quantile: 0.30    # Foreground 30% quantile blocks background depth edge bleeding
+  max_active_retries: 2              # Pre-Contact Latch + Active Backoff Re-Parameterization <= 2 retries
+
 toner_inventory_policy:
-  valid_weight_window_g: [350.0, 550.0]
+  canonical_full_order: ["Y", "M", "C", "K"]
+  unspec_confirm_timeout_sec: 10.0
+  valid_weight_window_g: [330.0, 550.0]
   voting_frames: 5
   voting_min_consensus: 4
   voting_tolerance_g: 1.0
   thresholds_pct:
     reinsert_ok_min: 20.0
     low_toner_alert_min: 15.0
+  measured_current_g:
+    K: 442.9
+    C: 405.1
+    M: 415.7
+    Y: 415.3
+  # Provisional reference bounds calibrated to slightly-used new cartridges; update empty_g once depleted spec confirmed.
   reference_weights_g:
-    K: {empty_g: 420.0, full_g: 480.0}
-    C: {empty_g: 418.0, full_g: 478.0}
-    M: {empty_g: 418.0, full_g: 478.0}
-    Y: {empty_g: 418.0, full_g: 478.0}
+    K: {empty_g: 395.0, full_g: 448.0}
+    C: {empty_g: 375.0, full_g: 420.0}
+    M: {empty_g: 375.0, full_g: 420.0}
+    Y: {empty_g: 375.0, full_g: 420.0}
 
 data_integrity:
   qc_mode: "permissive"   # Early dev default: warn_only (strict=False). Switch to "strict" ONLY with explicit user agreement.

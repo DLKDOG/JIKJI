@@ -7,9 +7,14 @@ import mimetypes
 import os
 from pathlib import Path
 import re
+import struct
+import tempfile
 from typing import Any
 import urllib.error
 import urllib.request
+import numpy as np
+
+from modules.common.io_png import read_rgb8_png, write_rgb8_png
 
 THINK_BLOCK_RE = re.compile(r"<think>.*?</think>", flags=re.DOTALL | re.IGNORECASE)
 
@@ -18,18 +23,86 @@ def resolve_vllm_engine_url() -> str:
     return os.environ.get("JIKJI_VLLM_ENGINE_URL", "http://127.0.0.1:8001").rstrip("/")
 
 
-def encode_image_to_data_url(image_b64_or_url: str | None = None, image_path: str | Path | None = None) -> str:
+def _resize_rgb8_bilinear(rgb: np.ndarray, new_h: int, new_w: int) -> np.ndarray:
+    """Dependency-free vectorized bilinear downsampling preserving `[0, 1000]` normalized geometry."""
+    h, w, _ = rgb.shape
+    ys = np.linspace(0.0, max(h - 1, 0), new_h, dtype=np.float32)
+    xs = np.linspace(0.0, max(w - 1, 0), new_w, dtype=np.float32)
+    y0 = np.floor(ys).astype(np.int32)
+    x0 = np.floor(xs).astype(np.int32)
+    y1 = np.minimum(y0 + 1, h - 1)
+    x1 = np.minimum(x0 + 1, w - 1)
+    wy = (ys - y0)[:, None, None]
+    wx = (xs - x0)[None, :, None]
+
+    f = rgb.astype(np.float32)
+    top = (1.0 - wx) * f[y0[:, None], x0[None, :]] + wx * f[y0[:, None], x1[None, :]]
+    bot = (1.0 - wx) * f[y1[:, None], x0[None, :]] + wx * f[y1[:, None], x1[None, :]]
+    out = np.clip(np.rint((1.0 - wy) * top + wy * bot), 0, 255).astype(np.uint8)
+    return out
+
+
+def _clamp_png_bytes_max_side(raw_bytes: bytes, max_side_px: int) -> bytes:
+    """Clamp oversized PNG bytes to `max(H, W) <= max_side_px` with 0ms IHDR fast-path for small images."""
+    if max_side_px <= 0 or len(raw_bytes) < 24 or raw_bytes[:8] != b"\x89PNG\r\n\x1a\n":
+        return raw_bytes
+    w, h = struct.unpack("!II", raw_bytes[16:24])
+    longest = max(int(w), int(h))
+    if longest <= max_side_px:
+        return raw_bytes
+
+    scale = float(max_side_px) / float(longest)
+    new_w = max(32, int(round(w * scale)))
+    new_h = max(32, int(round(h * scale)))
+    try:
+        with tempfile.TemporaryDirectory() as td:
+            src = Path(td) / "src.png"
+            dst = Path(td) / "dst.png"
+            src.write_bytes(raw_bytes)
+            try:
+                rgb = read_rgb8_png(src)
+                resized = _resize_rgb8_bilinear(rgb, new_h, new_w)
+                write_rgb8_png(dst, resized)
+                return dst.read_bytes()
+            except ValueError:
+                from PIL import Image  # Optional `.venv` fallback for interlaced/palette PNGs
+
+                with Image.open(src) as im:
+                    im_rgb = im.convert("RGB").resize((new_w, new_h))
+                    im_rgb.save(dst, format="PNG")
+                return dst.read_bytes()
+    except Exception:
+        return raw_bytes
+
+
+def encode_image_to_data_url(
+    image_b64_or_url: str | None = None,
+    image_path: str | Path | None = None,
+    *,
+    max_side_px: int | None = 768,
+) -> str:
     """Normalize either a raw base64 string, `data:image/...` URL, or local image file into a Data URL."""
     if image_b64_or_url:
         s = image_b64_or_url.strip()
         if s.startswith("data:image/"):
+            if max_side_px and s.startswith("data:image/png;base64,"):
+                raw = base64.b64decode(s.split(",", 1)[1])
+                clamped = _clamp_png_bytes_max_side(raw, int(max_side_px))
+                if clamped is not raw:
+                    return f"data:image/png;base64,{base64.b64encode(clamped).decode('ascii')}"
             return s
-        return f"data:image/png;base64,{s}"
+        raw = base64.b64decode(s)
+        if max_side_px:
+            raw = _clamp_png_bytes_max_side(raw, int(max_side_px))
+        return f"data:image/png;base64,{base64.b64encode(raw).decode('ascii')}"
     if image_path is not None:
         p = Path(image_path)
         mime, _ = mimetypes.guess_type(p.name)
         mime = mime or "image/png"
-        b64 = base64.b64encode(p.read_bytes()).decode("ascii")
+        raw = p.read_bytes()
+        if max_side_px and mime == "image/png":
+            raw = _clamp_png_bytes_max_side(raw, int(max_side_px))
+        b64 = base64.b64encode(raw).decode("ascii")
         return f"data:{mime};base64,{b64}"
     raise ValueError("Either image_b64_or_url or image_path must be provided.")
 

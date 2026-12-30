@@ -1,0 +1,682 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JIKJI Data Collection & K=3 QA Console · :8091</title>
+  <style>
+    :root {
+      --bg: #0d1117; --card: #161b22; --border: #30363d; --fg: #e6edf3; --muted: #8b949e;
+      --accent: #2f81f7; --green: #2ea043; --amber: #d29922; --red: #f85149;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--fg); font-size: 13px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 10px 18px; background: var(--card); border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; font-size: 15px; }
+    .pill { padding: 3px 9px; border-radius: 999px; font-size: 11px; border: 1px solid var(--border); background: #21262d; }
+    .pill.ok { border-color: var(--green); color: #56d364; }
+    .pill.warn { border-color: var(--amber); color: #e3b341; }
+    .pill.bad { border-color: var(--red); color: #ff7b72; }
+    .tabs { display: flex; gap: 6px; padding: 10px 18px 0; border-bottom: 1px solid var(--border); background: var(--card); }
+    .tab-btn {
+      padding: 8px 14px; background: transparent; color: var(--muted); border: 1px solid transparent;
+      border-bottom: none; border-radius: 6px 6px 0 0; cursor: pointer; font-weight: 600;
+    }
+    .tab-btn.active { background: var(--bg); color: var(--fg); border-color: var(--border); }
+    main { padding: 16px 18px; max-width: 1480px; margin: 0 auto; }
+    .panel { display: none; }
+    .panel.active { display: block; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 8px; padding: 14px; margin-bottom: 14px; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .btn {
+      padding: 5px 11px; border-radius: 6px; border: 1px solid var(--border); background: #21262d;
+      color: var(--fg); cursor: pointer; font-size: 12px; font-weight: 500;
+    }
+    .btn:hover { border-color: #8b949e; }
+    .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+    .btn-green { background: var(--green); border-color: var(--green); color: #fff; }
+    .btn-red { background: #b62324; border-color: var(--red); color: #fff; }
+    input, select {
+      background: #0d1117; color: var(--fg); border: 1px solid var(--border);
+      border-radius: 5px; padding: 4px 8px; font-size: 12px;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 8px 9px; border-bottom: 1px solid #21262d; vertical-align: middle; }
+    th { color: var(--muted); font-weight: 600; }
+    .prog-bar { width: 110px; height: 8px; background: #21262d; border-radius: 4px; overflow: hidden; display: inline-block; vertical-align: middle; margin-right: 6px; }
+    .prog-fill { height: 100%; background: var(--green); }
+    .toast { padding: 8px 12px; border-radius: 6px; background: #1f2937; border: 1px solid var(--accent); margin-bottom: 12px; display: none; }
+    .grid-2 { display: grid; grid-template-columns: 1.15fr 1fr; gap: 14px; }
+    @media (max-width: 1024px) { .grid-2 { grid-template-columns: 1fr; } }
+    canvas#k3Canvas { max-width: 100%; border: 1px solid var(--border); border-radius: 6px; cursor: crosshair; background: #05070a; }
+    .kp-guide { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+    .kp-box { padding: 8px; border-radius: 6px; border: 1px solid var(--border); background: #0d1117; font-size: 12px; }
+    .preview-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin-top: 10px; }
+    .preview-grid img { width: 100%; border-radius: 5px; border: 1px solid var(--border); }
+    .digits-grid { display: grid; grid-template-columns: repeat(10, 1fr); gap: 8px; margin-top: 8px; }
+    .digit-cell { text-align: center; padding: 10px 4px; border-radius: 6px; border: 1px solid var(--border); background: #0d1117; }
+    .digit-cell.covered { border-color: var(--green); color: #56d364; }
+    .digit-cell.missing { border-color: var(--amber); color: #e3b341; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <strong>JIKJI Data Collection Console</strong>
+      <span class="pill ok">모터 구동 권한 0% (안전 보조 관제 · :8091)</span>
+      <span class="pill" id="dataRootPill">DataRoot: ...</span>
+    </div>
+    <div class="row">
+      <span class="pill warn" id="pendantStatusPill">RoboPendant(:8090): 확인 중...</span>
+      <button class="btn btn-red" id="stopPendantSessBtn" style="display:none;">■ :8090 세션 종료</button>
+      <button class="btn" id="refreshAllBtn">↻ 전체 새로고침</button>
+    </div>
+  </header>
+
+  <nav class="tabs">
+    <button class="tab-btn active" data-tab="tabPlan">1. 샷 리스트 & 진행률 (:8090 연동)</button>
+    <button class="tab-btn" data-tab="tabStaging">2. 스테이징 즉시 품질 점검 (Live QC)</button>
+    <button class="tab-btn" data-tab="tabK3">3. K=3 마우스 3클릭 라벨러 & Preview 검수</button>
+    <button class="tab-btn" data-tab="tabHealth">4. 데이터셋 건강도 (0~9 저울 · 소형두뇌)</button>
+  </nav>
+
+  <main>
+    <div id="toastBox" class="toast"></div>
+
+    <!-- Tab 1: Shot List & RoboPendant Session Pre-fill -->
+    <section class="panel active" id="tabPlan">
+      <div class="card">
+        <div class="row">
+          <div>
+            <strong id="overallProgTitle">전체 수집 진행률: 0%</strong>
+            <div style="color:var(--muted); margin-top:4px;" id="nextShotHint">다음 권장 촬영 항목: -</div>
+          </div>
+          <div class="row">
+            <label>트랙 필터:
+              <select id="planFilterSelect">
+                <option value="ALL">전체 (Plan 01 ~ 05)</option>
+                <option value="Plan 01">Plan 01 (기구 저항력)</option>
+                <option value="Plan 02">Plan 02 (단품 5종 스윕)</option>
+                <option value="Plan 03">Plan 03 (복합기 인시투·빈슬롯)</option>
+                <option value="Plan 04">Plan 04 (전자저울 LCD·예외)</option>
+                <option value="Plan 05">Plan 05 (7대 소형두뇌 50Hz)</option>
+              </select>
+            </label>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <table>
+          <thead>
+            <tr>
+              <th>Plan</th>
+              <th>항목 제목</th>
+              <th>자동 입력 메타 (`zone / target_name / kind`)</th>
+              <th>수집 진행률</th>
+              <th>옵션 (`gt_g` / 상태 메모)</th>
+              <th>`:8090` 세션 준비</th>
+            </tr>
+          </thead>
+          <tbody id="shotTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Tab 2: Live Staging Quick-QC & Processor Triggers -->
+    <section class="panel" id="tabStaging">
+      <div class="card row">
+        <div>
+          <strong>원시 수집 버퍼 (`00_local_staging/`) 즉시 품질 감사</strong>
+          <span style="color:var(--muted); margin-left:8px;">광학 잠금 · 선명도(Laplacian) · 16-bit 유효 Depth % · 포즈 동기화 점검</span>
+        </div>
+        <div class="row">
+          <button class="btn btn-primary" id="cleanAllVisionBtn">❶ 전체 비전 세션 일괄 세척 · 80/10/10 분할</button>
+        </div>
+      </div>
+      <div class="card">
+        <table>
+          <thead>
+            <tr>
+              <th>썸네일</th>
+              <th>세션 ID / 메타</th>
+              <th>카메라별 프레임 · 선명도 · 유효 Depth</th>
+              <th>포즈 / 50Hz 외력</th>
+              <th>품질 경고 (`Permissive`)</th>
+              <th>개별 프로세싱</th>
+            </tr>
+          </thead>
+          <tbody id="stagingTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Tab 3: Interactive K=3 Click Labeler & Preview Gallery -->
+    <section class="panel" id="tabK3">
+      <div class="grid-2">
+        <div class="card">
+          <div class="row" style="margin-bottom:8px;">
+            <label>정제 클립 선택:
+              <select id="clipSelect" style="min-width:250px;"></select>
+            </label>
+            <label>기준 프레임:
+              <select id="refFrameSelect"></select>
+            </label>
+            <label>클래스 (`K=3`):
+              <select id="k3ClassSelect"></select>
+            </label>
+          </div>
+
+          <div class="kp-guide">
+            <div class="kp-box" style="border-color:#f85149;"><strong style="color:#ff7b72;">1번째 클릭 · kp0 (빨강)</strong><div id="kp0Desc">-</div></div>
+            <div class="kp-box" style="border-color:#2ea043;"><strong style="color:#56d364;">2번째 클릭 · kp1 (초록)</strong><div id="kp1Desc">-</div></div>
+            <div class="kp-box" style="border-color:#2f81f7;"><strong style="color:#79c0ff;">3번째 클릭 · kp2 (파랑)</strong><div id="kp2Desc">-</div></div>
+          </div>
+
+          <canvas id="k3Canvas" width="640" height="420"></canvas>
+
+          <div class="row" style="margin-top:10px;">
+            <span id="clickedCoordsText" style="color:var(--muted);">이미지 위에서 kp0 → kp1 → kp2 순서로 3점을 클릭하세요.</span>
+            <div class="row">
+              <button class="btn" id="resetClicksBtn">점 초기화</button>
+              <button class="btn btn-primary" id="runK3ProjectBtn" disabled>⚡ 3D 자동 투영 & Preview 생성</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <div>
+              <strong>다각도 `preview/` 육안 검수 갤러리</strong>
+              <div id="k3ResultSummary" style="color:var(--muted); margin-top:3px;">십자선=노출(v=2), 빈 네모=Depth 가림(v=1)</div>
+            </div>
+            <div class="row">
+              <span class="pill" id="clipVerdictBadge">verdict: pending</span>
+              <button class="btn btn-green" id="approveClipBtn">✅ 합격 (Approve)</button>
+              <button class="btn btn-red" id="retakeClipBtn">🔁 재촬영 (Retake)</button>
+            </div>
+          </div>
+          <div id="previewGallery" class="preview-grid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Tab 4: Dataset Health Board -->
+    <section class="panel" id="tabHealth">
+      <div class="grid-2">
+        <div class="card">
+          <div class="row">
+            <strong>[축 2] 전자저울 파란색 LCD `0 ~ 9` 숫자 커버리지 진단</strong>
+            <button class="btn btn-primary" id="compileVlmBtn">❸ 저울 CSV + Qwen3-VL SFT JSONL 빌드</button>
+          </div>
+          <div id="scaleHealthSummary" style="color:var(--muted); margin-top:6px;">-</div>
+          <div id="digitsGrid" class="digits-grid"></div>
+        </div>
+
+        <div class="card">
+          <div class="row">
+            <strong>[축 1] 비전 클립 단위 분할(`80/10/10`) & 검수 현황</strong>
+            <button class="btn btn-primary" id="exportGoldenYoloBtn">❷ YOLO-Pose Golden 패키징 (fliplr=0.0)</button>
+          </div>
+          <table style="margin-top:8px;">
+            <thead><tr><th>Split</th><th>클립 수</th><th>총 프레임</th><th>라벨 완료</th><th>검수 합격</th><th>재촬영 표시</th></tr></thead>
+            <tbody id="visionSplitBody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="card">
+        <strong>[축 4] 7대 접촉 소형 두뇌(`50Hz` `.npz`) 컴파일 현황</strong>
+        <table style="margin-top:8px;">
+          <thead><tr><th>소형 두뇌 ID</th><th>모듈명</th><th>관측 / 행동 차원</th><th>컴파일 완료 에피소드 / 목표</th></tr></thead>
+          <tbody id="subskillsHealthBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const state = {
+      plan: null, pendant: null, staging: [], clips: [], health: null,
+      clickedPts: [], activeImg: null, imgNaturalW: 640, imgNaturalH: 480,
+    };
+    const el = (id) => document.getElementById(id);
+
+    function showToast(msg, isErr = false) {
+      const box = el('toastBox');
+      box.textContent = msg;
+      box.style.display = 'block';
+      box.style.borderColor = isErr ? '#f85149' : '#2f81f7';
+      setTimeout(() => { box.style.display = 'none'; }, 5500);
+    }
+
+    async function apiGet(url) {
+      const r = await fetch(url);
+      return r.json();
+    }
+    async function apiPost(url, payload = {}) {
+      const r = await fetch(url, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      });
+      return r.json();
+    }
+
+    document.querySelectorAll('.tab-btn').forEach((b) => {
+      b.onclick = () => {
+        document.querySelectorAll('.tab-btn').forEach((x) => x.classList.remove('active'));
+        document.querySelectorAll('.panel').forEach((p) => p.classList.remove('active'));
+        b.classList.add('active');
+        el(b.dataset.tab).classList.add('active');
+      };
+    });
+
+    function renderHeader() {
+      if (state.plan) el('dataRootPill').textContent = `DataRoot: ${state.plan.data_root}`;
+      const pPill = el('pendantStatusPill');
+      const stopBtn = el('stopPendantSessBtn');
+      if (state.pendant?.pendant_online) {
+        const rs = state.pendant.raw_session || {};
+        if (rs.active) {
+          pPill.className = 'pill ok';
+          pPill.textContent = `● RoboPendant 녹화 중 [${rs.session_id}] (${rs.captured_frames}장)`;
+          stopBtn.style.display = 'inline-block';
+        } else {
+          pPill.className = 'pill ok';
+          pPill.textContent = 'RoboPendant(:8090): 온라인 (대기 중)';
+          stopBtn.style.display = 'none';
+        }
+      } else {
+        pPill.className = 'pill warn';
+        pPill.textContent = 'RoboPendant(:8090): 오프라인 (단독 정제·라벨링 모드)';
+        stopBtn.style.display = 'none';
+      }
+    }
+
+    function renderPlan() {
+      if (!state.plan) return;
+      el('overallProgTitle').textContent =
+        `전체 수집 진행률: ${state.plan.overall_pct}% (${state.plan.total_collected_capped} / ${state.plan.total_quota})`;
+      const nxt = state.plan.next_recommended;
+      el('nextShotHint').textContent = nxt
+        ? `다음 권장 항목: [${nxt.plan}] ${nxt.title} (${nxt.target_name})`
+        : '모든 목표 수량(Quota) 달성 완료!';
+
+      const filter = el('planFilterSelect').value;
+      const tbody = el('shotTableBody');
+      tbody.innerHTML = '';
+      (state.plan.shot_items || []).forEach((it) => {
+        if (filter !== 'ALL' && it.plan !== filter) return;
+        const tr = document.createElement('tr');
+        const stateId = `st_${it.id}`;
+        const gtId = `gt_${it.id}`;
+        const gtInput = it.capture_kind === 'scale_lcd_burst'
+          ? `<input type="number" id="${gtId}" step="0.1" placeholder="저울 gt_g (예: 462.8)" style="width:130px; margin-right:4px;" />`
+          : '';
+        tr.innerHTML = `
+          <td><span class="pill">${it.plan}</span></td>
+          <td><strong>${it.title}</strong></td>
+          <td style="color:var(--muted);">${it.zone_id} · <code>${it.target_name}</code> · ${it.capture_kind}</td>
+          <td>
+            <div class="prog-bar"><div class="prog-fill" style="width:${it.progress_pct}%;"></div></div>
+            <strong>${it.collected}</strong> / ${it.quota}
+          </td>
+          <td>${gtInput}<input type="text" id="${stateId}" value="${it.target_state || ''}" style="width:125px;" /></td>
+          <td><button class="btn btn-primary" data-id="${it.id}">▶ :8090 세션 준비</button></td>
+        `;
+        tr.querySelector('button').onclick = async () => {
+          const gtEl = document.getElementById(gtId);
+          const stEl = document.getElementById(stateId);
+          const res = await apiPost('/api/pendant/prepare_session', {
+            capture_kind: it.capture_kind,
+            camera_scope: it.camera_scope || 'ALL',
+            trigger_mode: it.trigger_mode || 'settle_snapshot',
+            zone_id: it.zone_id,
+            target_name: it.target_name,
+            target_state: stEl ? stEl.value : it.target_state,
+            gt_weight_g: gtEl && gtEl.value !== '' ? Number(gtEl.value) : null,
+          });
+          if (res.ok) {
+            showToast(`RoboPendant(:8090) 세션 시작 완료! 이제 :8090 화면에서 [▶ HOLD TO RUN]으로 촬영하세요.`);
+            await refreshAll();
+          } else {
+            showToast(res.error || '세션 준비 실패', true);
+          }
+        };
+        tbody.appendChild(tr);
+      });
+    }
+
+    function renderStaging() {
+      const tbody = el('stagingTableBody');
+      tbody.innerHTML = '';
+      if (!state.staging.length) {
+        tbody.innerHTML = '<tr><td colspan="6" style="color:var(--muted);">00_local_staging/ 에 수집된 세션이 아직 없습니다.</td></tr>';
+        return;
+      }
+      state.staging.forEach((s) => {
+        const tr = document.createElement('tr');
+        const thumbHtml = s.thumbnail_rel
+          ? `<img src="/api/image?rel=${encodeURIComponent(s.thumbnail_rel)}" style="width:84px; border-radius:4px; border:1px solid var(--border);" />`
+          : '<span style="color:var(--muted);">No PNG</span>';
+        const camLines = Object.entries(s.cameras || {}).map(
+          ([cid, c]) => `<div><strong>${cid}</strong>: ${c.rgb_count}장 · 선명도 ${c.mean_sharpness} · Depth ${c.valid_depth_pct}%</div>`
+        ).join('') || '-';
+        const c50 = s.contact_50hz
+          ? `<div>50Hz: <strong>${s.contact_50hz.samples_50hz}</strong> samples · Peak <strong>${s.contact_50hz.peak_force_n} N</strong></div>`
+          : '';
+        const warnHtml = (s.warnings && s.warnings.length)
+          ? s.warnings.map((w) => `<div style="color:#e3b341;">⚠ ${w}</div>`).join('')
+          : '<span class="pill ok">정상</span>';
+
+        tr.innerHTML = `
+          <td>${thumbHtml}</td>
+          <td>
+            <strong>${s.session_id}</strong>
+            <div style="color:var(--muted);">${s.capture_kind} · ${s.zone_id} · <code>${s.target_name}</code> (${s.target_state})</div>
+            ${s.gt_weight_g != null ? `<div class="pill ok" style="display:inline-block;margin-top:3px;">gt_weight_g: ${s.gt_weight_g} g</div>` : ''}
+          </td>
+          <td>${camLines}</td>
+          <td>poses: ${s.pose_count}줄 · 광학잠금: ${s.optical_lock_applied ? 'ON' : 'OFF'}${c50}</td>
+          <td>${warnHtml}</td>
+          <td class="act-cell"></td>
+        `;
+        const actCell = tr.querySelector('.act-cell');
+        if (s.capture_kind === 'vision_sweep') {
+          const b = document.createElement('button');
+          b.className = 'btn btn-primary';
+          b.textContent = '❶ 비전 세척·분할';
+          b.onclick = async () => {
+            const r = await apiPost('/api/processors/run', { job: 'clean_vision', session_id: s.session_id });
+            showToast(r.ok ? `세척·분할 완료 (${s.session_id})` : r.error, !r.ok);
+            await refreshAll();
+          };
+          actCell.appendChild(b);
+        }
+        if (s.contact_50hz) {
+          const sel = document.createElement('select');
+          ['1-A', '1-C', '2-A', '2-C', '3-B', '3-D', '4-B'].forEach((id) => {
+            const o = document.createElement('option'); o.value = id; o.textContent = id; sel.appendChild(o);
+          });
+          const b = document.createElement('button');
+          b.className = 'btn'; b.style.marginLeft = '4px'; b.textContent = '❹ 소형두뇌 컴파일';
+          b.onclick = async () => {
+            const r = await apiPost('/api/processors/run', { job: 'compile_subskill', session_id: s.session_id, subskill_id: sel.value });
+            showToast(r.ok ? `${sel.value} 텐서 컴파일 완료!` : r.error, !r.ok);
+            await refreshAll();
+          };
+          const bRes = document.createElement('button');
+          bRes.className = 'btn'; bRes.style.marginLeft = '4px'; bRes.textContent = '저항력 YAML';
+          bRes.onclick = async () => {
+            const r = await apiPost('/api/processors/run', { job: 'extract_resistance', session_id: s.session_id, mechanism_name: s.target_name || s.session_id });
+            showToast(r.ok ? `저항력 YAML 추출: ${r.yaml_path}` : r.error, !r.ok);
+          };
+          actCell.append(sel, b, bRes);
+        }
+        tbody.appendChild(tr);
+      });
+    }
+
+    // Tab 3: K=3 Canvas Labeler
+    function populateK3Selectors() {
+      const cSel = el('k3ClassSelect');
+      if (!cSel.options.length && state.plan?.k3_classes) {
+        Object.entries(state.plan.k3_classes).forEach(([cid, info]) => {
+          const o = document.createElement('option');
+          o.value = cid; o.textContent = `[${cid}] ${info.name}`;
+          cSel.appendChild(o);
+        });
+      }
+      updateKpGuideText();
+
+      const clipSel = el('clipSelect');
+      const prevVal = clipSel.value;
+      clipSel.innerHTML = '';
+      state.clips.forEach((c, idx) => {
+        const o = document.createElement('option');
+        o.value = String(idx);
+        o.textContent = `[${c.split}] ${c.clip_name} (${c.labeled_count}/${c.frame_count} labeled · ${c.qa_verdict})`;
+        clipSel.appendChild(o);
+      });
+      if (prevVal && Number(prevVal) < state.clips.length) clipSel.value = prevVal;
+      loadSelectedClipIntoCanvas();
+    }
+
+    function updateKpGuideText() {
+      const cid = el('k3ClassSelect').value;
+      const info = state.plan?.k3_classes?.[cid];
+      el('kp0Desc').textContent = info ? info.kp0 : '-';
+      el('kp1Desc').textContent = info ? info.kp1 : '-';
+      el('kp2Desc').textContent = info ? info.kp2 : '-';
+    }
+
+    function getActiveClip() {
+      const idx = Number(el('clipSelect').value || 0);
+      return state.clips[idx] || null;
+    }
+
+    function loadSelectedClipIntoCanvas() {
+      const clip = getActiveClip();
+      const rfSel = el('refFrameSelect');
+      rfSel.innerHTML = '';
+      state.clickedPts = [];
+      updateClickedStatus();
+
+      if (!clip) {
+        const ctx = el('k3Canvas').getContext('2d');
+        ctx.clearRect(0, 0, el('k3Canvas').width, el('k3Canvas').height);
+        el('previewGallery').innerHTML = '<div style="color:var(--muted);">세척된 비전 클립이 아직 없습니다 (Tab 2에서 비전 세척을 먼저 실행하세요).</div>';
+        return;
+      }
+
+      el('k3ClassSelect').value = String(clip.suggested_class_id || 0);
+      updateKpGuideText();
+      el('clipVerdictBadge').textContent = `verdict: ${clip.qa_verdict}`;
+
+      clip.frames.forEach((stem, i) => {
+        const o = document.createElement('option');
+        o.value = String(i); o.textContent = stem;
+        rfSel.appendChild(o);
+      });
+      if (clip.landmarks_3d?.clicked_k3_uv_px) {
+        state.clickedPts = clip.landmarks_3d.clicked_k3_uv_px.map((p) => [p[0], p[1]]);
+        updateClickedStatus();
+      }
+      loadReferenceFrameImage();
+      renderPreviewGallery(clip.preview_rels || []);
+    }
+
+    function loadReferenceFrameImage() {
+      const clip = getActiveClip();
+      if (!clip || !clip.rgb_rels.length) return;
+      const fIdx = Number(el('refFrameSelect').value || 0);
+      const rel = clip.rgb_rels[fIdx] || clip.rgb_rels[0];
+      const img = new Image();
+      img.onload = () => {
+        state.activeImg = img;
+        state.imgNaturalW = img.naturalWidth;
+        state.imgNaturalH = img.naturalHeight;
+        const canvas = el('k3Canvas');
+        canvas.width = img.naturalWidth;
+        canvas.height = img.naturalHeight;
+        redrawK3Canvas();
+      };
+      img.src = `/api/image?rel=${encodeURIComponent(rel)}&t=${Date.now()}`;
+    }
+
+    function redrawK3Canvas() {
+      const canvas = el('k3Canvas');
+      const ctx = canvas.getContext('2d');
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      if (state.activeImg) ctx.drawImage(state.activeImg, 0, 0);
+      const cols = ['#ff4d4d', '#3fb950', '#58a6ff'];
+      state.clickedPts.forEach(([u, v], idx) => {
+        ctx.strokeStyle = cols[idx];
+        ctx.fillStyle = cols[idx];
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        ctx.moveTo(u - 10, v); ctx.lineTo(u + 10, v);
+        ctx.moveTo(u, v - 10); ctx.lineTo(u, v + 10);
+        ctx.stroke();
+        ctx.font = 'bold 14px sans-serif';
+        ctx.fillText(`kp${idx}`, u + 8, v - 8);
+      });
+    }
+
+    function updateClickedStatus() {
+      const n = state.clickedPts.length;
+      el('runK3ProjectBtn').disabled = (n !== 3);
+      el('clickedCoordsText').textContent = n === 0
+        ? '이미지 위에서 kp0 → kp1 → kp2 순서로 3점을 클릭하세요.'
+        : `선택된 점 (${n}/3): ` + state.clickedPts.map((p, i) => `kp${i}(${p[0].toFixed(0)},${p[1].toFixed(0)})`).join(' · ');
+    }
+
+    el('k3Canvas').addEventListener('click', (ev) => {
+      if (!state.activeImg || state.clickedPts.length >= 3) return;
+      const rect = el('k3Canvas').getBoundingClientRect();
+      const u = ((ev.clientX - rect.left) / rect.width) * state.imgNaturalW;
+      const v = ((ev.clientY - rect.top) / rect.height) * state.imgNaturalH;
+      state.clickedPts.push([u, v]);
+      redrawK3Canvas();
+      updateClickedStatus();
+    });
+
+    function renderPreviewGallery(rels) {
+      const box = el('previewGallery');
+      box.innerHTML = '';
+      if (!rels.length) {
+        box.innerHTML = '<div style="color:var(--muted);">아직 생성된 preview 이미지가 없습니다. 좌측에서 3점 클릭 후 투영 버튼을 눌러주세요.</div>';
+        return;
+      }
+      rels.forEach((rel) => {
+        const wrap = document.createElement('div');
+        const name = rel.split('/').pop();
+        wrap.innerHTML = `<img src="/api/image?rel=${encodeURIComponent(rel)}&t=${Date.now()}" /><div style="font-size:11px;color:var(--muted);margin-top:2px;">${name}</div>`;
+        box.appendChild(wrap);
+      });
+    }
+
+    function renderHealth() {
+      const h = state.health;
+      if (!h) return;
+      const sc = h.scale_lcd;
+      el('scaleHealthSummary').textContent =
+        `컴파일된 저울 계량 이벤트: ${sc.events} / ${sc.quota}회 · 누락 숫자: ${sc.missing_digits.length ? sc.missing_digits.join(', ') : '없음 (0~9 전원 확보!)'} · SFT 샘플: ${h.vlm_sft.sft_jsonl_samples}건`;
+      const dg = el('digitsGrid');
+      dg.innerHTML = '';
+      Object.entries(sc.digit_counts).forEach(([d, cnt]) => {
+        const div = document.createElement('div');
+        div.className = `digit-cell ${cnt > 0 ? 'covered' : 'missing'}`;
+        div.innerHTML = `<div style="font-size:18px;font-weight:700;">${d}</div><div style="font-size:11px;">${cnt}회</div>`;
+        dg.appendChild(div);
+      });
+
+      const vb = el('visionSplitBody');
+      vb.innerHTML = '';
+      Object.entries(h.vision_splits).forEach(([sp, st]) => {
+        vb.innerHTML += `<tr><td><strong>${sp}</strong></td><td>${st.clips}</td><td>${st.frames}</td><td>${st.labeled_clips}</td><td style="color:#56d364;">${st.qa_approved}</td><td style="color:#ff7b72;">${st.qa_retake}</td></tr>`;
+      });
+
+      const sb = el('subskillsHealthBody');
+      sb.innerHTML = '';
+      (h.subskills || []).forEach((s) => {
+        sb.innerHTML += `<tr>
+          <td><strong>${s.subskill_id}</strong></td>
+          <td><code>${s.stem_name}</code></td>
+          <td>${s.obs_dim}D obs / ${s.action_dim}D act</td>
+          <td><div class="prog-bar"><div class="prog-fill" style="width:${s.progress_pct}%;"></div></div><strong>${s.compiled_episodes}</strong> / ${s.quota}</td>
+        </tr>`;
+      });
+    }
+
+    async function refreshAll() {
+      const data = await apiGet('/api/bootstrap');
+      state.plan = data.plan;
+      state.pendant = data.pendant;
+      state.staging = data.staging || [];
+      state.clips = data.clips || [];
+      state.health = data.health;
+      renderHeader();
+      renderPlan();
+      renderStaging();
+      populateK3Selectors();
+      renderHealth();
+    }
+
+    el('refreshAllBtn').onclick = refreshAll;
+    el('planFilterSelect').onchange = renderPlan;
+    el('k3ClassSelect').onchange = updateKpGuideText;
+    el('clipSelect').onchange = loadSelectedClipIntoCanvas;
+    el('refFrameSelect').onchange = () => { state.clickedPts = []; updateClickedStatus(); loadReferenceFrameImage(); };
+    el('resetClicksBtn').onclick = () => { state.clickedPts = []; redrawK3Canvas(); updateClickedStatus(); };
+
+    el('stopPendantSessBtn').onclick = async () => {
+      const r = await apiPost('/api/pendant/stop_session');
+      showToast(r.ok ? 'RoboPendant(:8090) 세션 종료 완료!' : r.error, !r.ok);
+      await refreshAll();
+    };
+
+    el('cleanAllVisionBtn').onclick = async () => {
+      const r = await apiPost('/api/processors/run', { job: 'clean_vision' });
+      showToast(r.ok ? `비전 세션 ${r.processed_count}건 일괄 세척·분할 완료!` : r.error, !r.ok);
+      await refreshAll();
+    };
+
+    el('compileVlmBtn').onclick = async () => {
+      const r = await apiPost('/api/processors/run', { job: 'compile_vlm' });
+      showToast(r.ok ? '저울 CSV 및 Qwen3-VL SFT JSONL 빌드 완료!' : (r.error || 'SFT 빌드 오류'), !r.ok);
+      await refreshAll();
+    };
+
+    el('exportGoldenYoloBtn').onclick = async () => {
+      const r = await apiPost('/api/processors/run', { job: 'export_golden_yolo', only_approved: false });
+      showToast(
+        r.ok ? `YOLO-Pose Golden 패키징 완료 (${r.exported_clips}클립 · ${r.exported_frames}장 → data.yaml)` : r.error,
+        !r.ok
+      );
+      await refreshAll();
+    };
+
+    el('runK3ProjectBtn').onclick = async () => {
+      const clip = getActiveClip();
+      if (!clip || state.clickedPts.length !== 3) return;
+      const fIdx = Number(el('refFrameSelect').value || 0);
+      const r = await apiPost('/api/clips/project_k3', {
+        split: clip.split,
+        clip_name: clip.clip_name,
+        class_id: Number(el('k3ClassSelect').value),
+        ref_frame_stem: clip.frames[fIdx] || 'frame_0000',
+        clicked_k3_uv_px: state.clickedPts,
+      });
+      if (r.ok) {
+        el('k3ResultSummary').textContent =
+          `투영 완료: 총 ${r.labeled_frames}장 YOLO-Pose 생성 · Depth 가림(v=1) 감지 ${r.occluded_keypoint_instances}점`;
+        renderPreviewGallery(r.preview_rels || []);
+        showToast(`${clip.clip_name}: ${r.labeled_frames}장 3D 자동 라벨 & Preview 생성 완료!`);
+        const clipsRes = await apiGet('/api/clips');
+        state.clips = clipsRes.clips || [];
+      } else {
+        showToast(r.error || '3D 투영 실패', true);
+      }
+    };
+
+    async function markVerdict(verdict) {
+      const clip = getActiveClip();
+      if (!clip) return;
+      const r = await apiPost('/api/clips/qa_verdict', { split: clip.split, clip_name: clip.clip_name, verdict });
+      if (r.ok) {
+        el('clipVerdictBadge').textContent = `verdict: ${r.verdict}`;
+        showToast(`${clip.clip_name} → ${verdict.toUpperCase()} 저장 완료`);
+        await refreshAll();
+      }
+    }
+    el('approveClipBtn').onclick = () => markVerdict('approved');
+    el('retakeClipBtn').onclick = () => markVerdict('retake');
+
+    refreshAll();
+  </script>
+</body>
+</html>

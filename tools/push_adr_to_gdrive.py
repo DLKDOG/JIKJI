@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate doc links first, then idempotently upload/update finalized ADRs in `decisions/` to Google Drive."""
+"""Validate doc links first, then idempotently upload/update finalized ADRs in `09_결정기록_및_계약/adr/` to Google Drive."""
 from __future__ import annotations
 
 import argparse
@@ -68,30 +68,34 @@ def main() -> int:
             print(f"  - {b}", file=sys.stderr)
         return 1
 
-    decisions_dir = args.docs_dir / "00_폴더구조_및_코드아키텍처" / "V1.0" / "decisions"
+    decisions_dir = args.docs_dir / "09_결정기록_및_계약" / "adr"
     if not decisions_dir.is_dir():
         print(f"[ERROR] Decisions directory not found: {decisions_dir}", file=sys.stderr)
         return 1
 
-    f00_id = _ensure_folder(args.drive_id, "00_폴더구조_및_코드아키텍처")
-    v1_id = _ensure_folder(f00_id, "V1.0")
-    dec_id = _ensure_folder(v1_id, "decisions")
+    f09_id = _ensure_folder(args.drive_id, "09_결정기록_및_계약")
+    dec_id = _ensure_folder(f09_id, "adr")
 
-    existing = {it["name"]: it["id"] for it in _ls_dir(dec_id) if it.get("mimeType") != FOLDER_MIME}
-    for md_file in sorted(decisions_dir.glob("*.md")):
-        if md_file.name in existing:
-            fid = existing[md_file.name]
-            _run_gdrive(
-                ["gdrive", "mutate", "update", fid, str(md_file), "--mime-type", "text/markdown"]
-            )
-            print(f"[UPDATED] {md_file.name} (ID: {fid})")
-        else:
-            _run_gdrive(
-                ["gdrive", "mutate", "upload", str(md_file), "--parent", dec_id, "--mime-type", "text/markdown"]
-            )
-            print(f"[UPLOADED] {md_file.name}")
+    def _sync_md_dir(local_dir: Path, drive_folder_id: str, label: str) -> None:
+        existing = {it["name"]: it["id"] for it in _ls_dir(drive_folder_id) if it.get("mimeType") != FOLDER_MIME}
+        for md_file in sorted(local_dir.glob("*.md")):
+            if md_file.name in existing:
+                fid = existing[md_file.name]
+                _run_gdrive(["gdrive", "mutate", "update", fid, str(md_file), "--mime-type", "text/markdown"])
+                print(f"[UPDATED] {label}/{md_file.name} (ID: {fid})")
+            else:
+                _run_gdrive(
+                    ["gdrive", "mutate", "upload", str(md_file), "--parent", drive_folder_id, "--mime-type", "text/markdown"]
+                )
+                print(f"[UPLOADED] {label}/{md_file.name}")
 
-    print("[OK] All finalized ADR files synced to Google Drive 00_폴더구조_및_코드아키텍처/V1.0/decisions/")
+    _sync_md_dir(decisions_dir, dec_id, "adr")
+    contracts_dir = decisions_dir.parent / "contracts"
+    if contracts_dir.is_dir():
+        _sync_md_dir(contracts_dir, _ensure_folder(f09_id, "contracts"), "contracts")
+    _sync_md_dir(decisions_dir.parent, f09_id, ".")  # 09_결정기록_및_계약/README.md
+
+    print("[OK] 09_결정기록_및_계약/{README, adr/, contracts/} synced to Google Drive")
     return 0
 
 

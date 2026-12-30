@@ -1,0 +1,501 @@
+# JIKJI Workcell Constitutional Canonical Ontology SSOT (C02 v1 / ADR-008)
+# CONSTITUTIONAL LAW (AGENTS.md Rule 1):
+#   1. Every module agent (`common`, `data`, `simulation`, `training`, `robot_runtime`, `vllm_service`, `control_tower`)
+#      MUST inspect this file BEFORE touching any class/part label, K=3 keypoint, device state, VLM schema, or UI term.
+#   2. Never invent module-local ad-hoc labels. Any addition or change to parts, states, or rules MUST be discussed
+#      and agreed with the user FIRST, then updated here as the single source of truth.
+schema_version: "1.0"
+contract_id: "C02_workcell_canonical_ontology_v1"
+adr_ref: "ADR-008"
+
+constitutional_governance:
+  mandatory_pre_work_check: true
+  allow_module_local_ad_hoc_labels: false
+  amendment_requires_user_discussion: true
+
+target_device:
+  canonical_id: "hp_color_laser_mfp_179"
+  display_name: "HP Color Laser MFP 179 series"
+  exact_reference_model: "HP Color Laser MFP 179fnw"
+  hardware_variant: "Type_B_20_button_with_top_ADF"
+  legacy_aliases:
+    - "color_laser_mfp"
+    - "hp_color_laser_mfp_178_179"
+  official_supplies:
+    toner_series: ["HP 119A", "HP 117A", "HP 116A"]
+    toner_part_numbers:
+      K: ["W2090A", "W2070A", "W2060A"]
+      C: ["W2091A", "W2071A", "W2061A"]
+      M: ["W2093A", "W2073A", "W2063A"]
+      Y: ["W2092A", "W2072A", "W2062A"]
+    imaging_drum: ["HP 120A", "W1120A"]
+    toner_collection_unit: ["5KZ38A"]
+
+toner_weighing_policy:
+  canonical_full_order: ["Y", "M", "C", "K"]
+  unspec_color_behavior: "ASK_FIRST_THEN_AUTO_ALL_YMCK"
+  unspec_confirm_timeout_sec: 10.0
+  explicit_all_keywords_ko:
+    - "전체"
+    - "전부"
+    - "모두"
+    - "모든"
+    - "4색"
+    - "4개"
+    - "네개"
+    - "네 개"
+    - "다 측정"
+    - "다 재"
+    - "다 확인"
+  slot_synonyms:
+    Y:
+      - "옐로"
+      - "옐로우"
+      - "노랑"
+      - "노란"
+      - "노란색"
+      - "노랑색"
+      - "YELLOW"
+      - "W2092A"
+      - "W2072A"
+      - "W2062A"
+    M:
+      - "마젠타"
+      - "자홍"
+      - "자홍색"
+      - "분홍"
+      - "분홍색"
+      - "빨강"
+      - "빨간"
+      - "빨간색"
+      - "적색"
+      - "핑크"
+      - "MAGENTA"
+      - "W2093A"
+      - "W2073A"
+      - "W2063A"
+    C:
+      - "시안"
+      - "사이언"
+      - "청록"
+      - "청록색"
+      - "파랑"
+      - "파란"
+      - "파란색"
+      - "하늘색"
+      - "청색"
+      - "CYAN"
+      - "W2091A"
+      - "W2071A"
+      - "W2061A"
+    K:
+      - "블랙"
+      - "검정"
+      - "검은"
+      - "검정색"
+      - "검은색"
+      - "흑색"
+      - "까만"
+      - "BLACK"
+      - "W2090A"
+      - "W2070A"
+      - "W2060A"
+
+task_intent_synonyms:
+  TASK_1_EJECT:
+    - "배지"
+    - "배지함"
+    - "배지 받침대"
+    - "출력물"
+    - "인쇄물"
+    - "나온 종이"
+    - "나온 용지"
+    - "출력된 종이"
+    - "프린트된 종이"
+    - "용지 수거"
+    - "종이 수거"
+    - "종이 치워"
+    - "출력 트레이"
+  TASK_2_ADF_COPY:
+    - "복사"
+    - "ADF"
+    - "문서 공급 장치"
+    - "자동 원고"
+    - "상단 급지"
+    - "원고"
+    - "위에 종이"
+    - "스캔"
+    - "시작 버튼"
+  TASK_3_TONER_WEIGH:
+    - "토너"
+    - "카트리지"
+    - "잉크"
+    - "저울"
+    - "무게"
+    - "잔량"
+    - "계량"
+    - "얼마나 남았"
+    - "119A"
+    - "117A"
+    - "116A"
+    - "W2090A"
+    - "W2091A"
+    - "W2092A"
+    - "W2093A"
+    - "W2070A"
+    - "W2071A"
+    - "W2072A"
+    - "W2073A"
+  TASK_4_CASSETTE_COLLAB:
+    - "카세트"
+    - "급지함"
+    - "용지함"
+    - "용지함 1"
+    - "급지"
+    - "용지 보충"
+    - "종이 보충"
+    - "보충"
+    - "종이통"
+    - "종이 서랍"
+    - "종이 칸"
+    - "밑에 서랍"
+    - "아래 서랍"
+    - "하단 트레이"
+
+canonical_parts:
+  - class_id: 0
+    canonical_id: "toner_cartridge_K"
+    affordance_type: "center_handle"
+    subskill_ids: ["3-B"]
+    toner_slot: "K"
+    manual_name_en: "Black Toner Cartridge (HP 119A/117A W2090A/W2070A)"
+    manual_name_ko: "블랙 토너 카트리지"
+    kp0: "좌·우 손잡이 사이 본체 중앙 파지 지점 (CoM · 2단계 재파지)"
+    kp1: "좌측 돌출 손잡이 파지 중앙 (기어 없는 쪽 · 1단계 인출)"
+    kp2: "우측 돌출 손잡이 파지 중앙 (흰 기어·격자 레버 쪽 · 1단계 인출)"
+    nominal_bbox_1000: [310, 300, 690, 680]
+    nominal_point_1000: [500, 490]
+    visual_grounding_cue_en: "dark rectangular black toner cartridge body and protruding side handles inside open front toner bay"
+    synonyms_ko: ["블랙 토너 카트리지", "검정 토너", "검정 잉크", "119A 검정", "W2090A"]
+
+  - class_id: 1
+    canonical_id: "toner_cartridge_C"
+    affordance_type: "center_handle"
+    subskill_ids: ["3-B"]
+    toner_slot: "C"
+    manual_name_en: "Cyan Toner Cartridge (HP 119A/117A W2091A/W2071A)"
+    manual_name_ko: "시안 토너 카트리지"
+    kp0: "좌·우 손잡이 사이 본체 중앙 파지 지점 (CoM · 2단계 재파지)"
+    kp1: "좌측 돌출 손잡이 파지 중앙 (기어 없는 쪽 · 1단계 인출)"
+    kp2: "우측 돌출 손잡이 파지 중앙 (흰 기어·격자 레버 쪽 · 1단계 인출)"
+    nominal_bbox_1000: [310, 300, 690, 680]
+    nominal_point_1000: [500, 490]
+    visual_grounding_cue_en: "dark rectangular cyan toner cartridge body and protruding side handles inside open front toner bay"
+    synonyms_ko: ["시안 토너 카트리지", "청록 토너", "파란 잉크", "파란 토너", "119A 시안", "W2091A"]
+
+  - class_id: 2
+    canonical_id: "toner_cartridge_M"
+    affordance_type: "center_handle"
+    subskill_ids: ["3-B"]
+    toner_slot: "M"
+    manual_name_en: "Magenta Toner Cartridge (HP 119A/117A W2093A/W2073A)"
+    manual_name_ko: "마젠타 토너 카트리지"
+    kp0: "좌·우 손잡이 사이 본체 중앙 파지 지점 (CoM · 2단계 재파지)"
+    kp1: "좌측 돌출 손잡이 파지 중앙 (기어 없는 쪽 · 1단계 인출)"
+    kp2: "우측 돌출 손잡이 파지 중앙 (흰 기어·격자 레버 쪽 · 1단계 인출)"
+    nominal_bbox_1000: [310, 300, 690, 680]
+    nominal_point_1000: [500, 490]
+    visual_grounding_cue_en: "dark rectangular magenta toner cartridge body and protruding side handles inside open front toner bay"
+    synonyms_ko: ["마젠타 토너 카트리지", "마젠타 토너", "자홍 토너", "분홍 잉크", "빨간 잉크", "119A 마젠타", "W2093A"]
+
+  - class_id: 3
+    canonical_id: "toner_cartridge_Y"
+    affordance_type: "center_handle"
+    subskill_ids: ["3-B"]
+    toner_slot: "Y"
+    manual_name_en: "Yellow Toner Cartridge (HP 119A/117A W2092A/W2072A)"
+    manual_name_ko: "옐로 토너 카트리지"
+    kp0: "좌·우 손잡이 사이 본체 중앙 파지 지점 (CoM · 2단계 재파지)"
+    kp1: "좌측 돌출 손잡이 파지 중앙 (기어 없는 쪽 · 1단계 인출)"
+    kp2: "우측 돌출 손잡이 파지 중앙 (흰 기어·격자 레버 쪽 · 1단계 인출)"
+    nominal_bbox_1000: [310, 300, 690, 680]
+    nominal_point_1000: [500, 490]
+    visual_grounding_cue_en: "dark rectangular yellow toner cartridge body and protruding side handles inside open front toner bay"
+    synonyms_ko: ["옐로 토너 카트리지", "노란 토너", "노란 잉크", "119A 옐로", "W2092A"]
+
+  - class_id: 4
+    canonical_id: "toner_slot_K"
+    affordance_type: "center_handle"
+    subskill_ids: ["3-D"]
+    toner_slot: "K"
+    manual_name_en: "Black Toner Bay Guide Slot"
+    manual_name_ko: "블랙 토너 빈 슬롯"
+    kp0: "블랙 빈 슬롯 입구 하단 립(턱) 정중앙"
+    kp1: "블랙 슬롯 왼쪽 가이드 레일 입구 끝점"
+    kp2: "블랙 슬롯 오른쪽 가이드 레일 입구 끝점"
+    nominal_bbox_1000: [310, 290, 690, 700]
+    nominal_point_1000: [500, 495]
+    visual_grounding_cue_en: "horizontal black toner bay guide slot opening inside open front printer bay"
+    synonyms_ko: ["블랙 슬롯", "검정 토너 장착구"]
+
+  - class_id: 5
+    canonical_id: "toner_slot_C"
+    affordance_type: "center_handle"
+    subskill_ids: ["3-D"]
+    toner_slot: "C"
+    manual_name_en: "Cyan Toner Bay Guide Slot"
+    manual_name_ko: "시안 토너 빈 슬롯"
+    kp0: "시안 빈 슬롯 입구 하단 립(턱) 정중앙"
+    kp1: "시안 슬롯 왼쪽 가이드 레일 입구 끝점"
+    kp2: "시안 슬롯 오른쪽 가이드 레일 입구 끝점"
+    nominal_bbox_1000: [310, 290, 690, 700]
+    nominal_point_1000: [500, 495]
+    visual_grounding_cue_en: "horizontal cyan toner bay guide slot opening inside open front printer bay"
+    synonyms_ko: ["시안 슬롯", "파란 토너 장착구"]
+
+  - class_id: 6
+    canonical_id: "toner_slot_M"
+    affordance_type: "center_handle"
+    subskill_ids: ["3-D"]
+    toner_slot: "M"
+    manual_name_en: "Magenta Toner Bay Guide Slot"
+    manual_name_ko: "마젠타 토너 빈 슬롯"
+    kp0: "마젠타 빈 슬롯 입구 하단 립(턱) 정중앙"
+    kp1: "마젠타 슬롯 왼쪽 가이드 레일 입구 끝점"
+    kp2: "마젠타 슬롯 오른쪽 가이드 레일 입구 끝점"
+    nominal_bbox_1000: [310, 290, 690, 700]
+    nominal_point_1000: [500, 495]
+    visual_grounding_cue_en: "horizontal magenta toner bay guide slot opening inside open front printer bay"
+    synonyms_ko: ["마젠타 슬롯", "분홍 토너 장착구"]
+
+  - class_id: 7
+    canonical_id: "toner_slot_Y"
+    affordance_type: "center_handle"
+    subskill_ids: ["3-D"]
+    toner_slot: "Y"
+    manual_name_en: "Yellow Toner Bay Guide Slot"
+    manual_name_ko: "옐로 토너 빈 슬롯"
+    kp0: "옐로 빈 슬롯 입구 하단 립(턱) 정중앙"
+    kp1: "옐로 슬롯 왼쪽 가이드 레일 입구 끝점"
+    kp2: "옐로 슬롯 오른쪽 가이드 레일 입구 끝점"
+    nominal_bbox_1000: [310, 290, 690, 700]
+    nominal_point_1000: [500, 495]
+    visual_grounding_cue_en: "horizontal yellow toner bay guide slot opening inside open front printer bay"
+    synonyms_ko: ["옐로 슬롯", "노란 토너 장착구"]
+
+  - class_id: 8
+    canonical_id: "digital_scale_platter_lcd"
+    affordance_type: "crop_roi"
+    subskill_ids: ["3-C"]
+    toner_slot: null
+    manual_name_en: "Zone_L Digital Scale Platter & Blue-Backlit LCD"
+    manual_name_ko: "디지털 전자저울 짐판 및 파란색 백라이트 LCD"
+    kp0: "전자저울 수평 짐판 정중앙"
+    kp1: "파란색 백라이트 LCD 숫자창 좌상단 꼭짓점"
+    kp2: "파란색 백라이트 LCD 숫자창 우하단 꼭짓점"
+    nominal_bbox_1000: [330, 560, 670, 820]
+    nominal_point_1000: [500, 690]
+    visual_grounding_cue_en: "glowing blue backlit digital LCD readout screen displaying digits at bottom-right of scale (NOT the large metal weighing platter)"
+    synonyms_ko: ["전자저울", "저울 액정", "저울 숫자창", "저울 짐판"]
+
+  - class_id: 9
+    canonical_id: "collection_box_opening"
+    affordance_type: "pinch_edge"
+    subskill_ids: ["1-C"]
+    toner_slot: null
+    manual_name_en: "Zone_R Inclined A4 Paper Collection Box Opening"
+    manual_name_ko: "우측 경사형 A4 수거 박스 개구부"
+    kp0: "우측 경사 A4 빈 박스 전면 개구부 중심점"
+    kp1: "전면 개구부 하단 좌측 내벽 모서리"
+    kp2: "전면 개구부 하단 우측 내벽 모서리"
+    nominal_bbox_1000: [300, 300, 700, 740]
+    nominal_point_1000: [500, 520]
+    visual_grounding_cue_en: "open front mouth of inclined A4 cardboard paper collection box on right side"
+    synonyms_ko: ["수거함", "우측 빈 박스", "출력물 상자"]
+
+  - class_id: 10
+    canonical_id: "adf_slot"
+    affordance_type: "pinch_edge"
+    subskill_ids: ["2-A"]
+    toner_slot: null
+    manual_name_en: "Document Feeder Input Tray & Width Guides (ADF)"
+    manual_name_ko: "문서 공급 장치(ADF) 급지 투입구"
+    kp0: "상단 ADF 원고 투입 롤러 기준선 정중앙"
+    kp1: "좌측 원본 너비 조절 가이드 내측 끝점"
+    kp2: "우측 원본 너비 조절 가이드 내측 끝점"
+    nominal_bbox_1000: [280, 260, 740, 660]
+    nominal_point_1000: [510, 460]
+    visual_grounding_cue_en: "top automatic document feeder (ADF) paper input tray and width guides on top of printer"
+    synonyms_ko: ["문서 공급 장치", "자동 원고 급지대", "상단 급지대", "ADF 투입구"]
+
+  - class_id: 11
+    canonical_id: "copy_button"
+    affordance_type: "press_button"
+    subskill_ids: ["2-C"]
+    toner_slot: null
+    manual_name_en: "Control Panel Start (Mono/Color #20) & Copy Mode (#8) Button"
+    manual_name_ko: "전면 조작부 시작/복사 물리 버튼"
+    kp0: "전면 조작부 시작(Start · 흑백/컬러 다이아몬드) 또는 복사(Copy 모드) 물리 버튼 정중앙"
+    kp1: "대상 물리 버튼 외곽 좌측 경계점 (#8 Copy 모드 vs #20 Start 흑백/컬러 구분)"
+    kp2: "대상 물리 버튼 외곽 우측 경계점"
+    nominal_bbox_1000: [360, 340, 640, 640]
+    nominal_point_1000: [500, 490]
+    visual_grounding_cue_en: "far-right diamond Start button (#20 Mono or Color Start diamond button on far upper-right control panel, below red X Cancel button)"
+    synonyms_ko: ["시작 버튼", "복사 버튼", "초록 다이아몬드 버튼"]
+
+  - class_id: 12
+    canonical_id: "front_cover_grip"
+    affordance_type: "center_handle"
+    subskill_ids: []
+    toner_slot: null
+    manual_name_en: "Front Handle & Front Cover (#5 / #7)"
+    manual_name_ko: "앞 덮개 상단 개폐 손잡이 홈"
+    kp0: "앞덮개 상단 중앙 개폐 손잡이 홈(Front handle) 정중앙"
+    kp1: "하단 좌측 힌지축 전면 기준점"
+    kp2: "하단 우측 힌지축 전면 기준점"
+    nominal_bbox_1000: [380, 260, 620, 440]
+    nominal_point_1000: [500, 350]
+    visual_grounding_cue_en: "grey recessed front cover pull handle in center of printer front door"
+    synonyms_ko: ["앞 덮개 손잡이", "전면 커버", "토너 도어"]
+
+  - class_id: 13
+    canonical_id: "input_tray_handle"
+    affordance_type: "center_handle"
+    subskill_ids: ["4-A"]
+    toner_slot: null
+    manual_name_en: "Lower Paper Tray Front Pull Handle (#6 Tray)"
+    manual_name_ko: "하단 급지함(용지함 1) 전면 인출 손잡이"
+    kp0: "용지함 전면 인출 손잡이 홈 정중앙 (주 파지점)"
+    kp1: "전면 인출 손잡이 홈 좌측 끝단"
+    kp2: "전면 인출 손잡이 홈 우측 끝단"
+    nominal_bbox_1000: [320, 540, 680, 830]
+    nominal_point_1000: [500, 685]
+    visual_grounding_cue_en: "bottom pulled-out translucent paper cassette drawer front center pull handle grip at very bottom of printer"
+    synonyms_ko: ["용지함 1", "급지함", "하단 카세트", "종이통", "종이 서랍"]
+
+  - class_id: 14
+    canonical_id: "input_slot_lower"
+    affordance_type: "center_handle"
+    subskill_ids: ["4-B"]
+    toner_slot: null
+    manual_name_en: "Lower Paper Tray Empty Docking Bay"
+    manual_name_ko: "본체 하부 급지 카세트 빈 슬롯 입구"
+    kp0: "본체 하부 카세트 빈 슬롯 입구 정중앙"
+    kp1: "하부 슬롯 좌측 레일 입구"
+    kp2: "하부 슬롯 우측 레일 입구"
+    nominal_bbox_1000: [320, 520, 680, 820]
+    nominal_point_1000: [500, 670]
+    visual_grounding_cue_en: "bottom empty paper cassette docking bay slot opening at base of printer"
+    synonyms_ko: ["하부 카세트 슬롯", "용지함 장착구"]
+
+  - class_id: 15
+    canonical_id: "output_bin_paper"
+    affordance_type: "pinch_edge"
+    subskill_ids: ["1-A"]
+    toner_slot: null
+    manual_name_en: "Output Tray & Output Support Protruding A4 Paper (#8)"
+    manual_name_ko: "중앙 배지함 돌출 A4 출력 용지"
+    kp0: "배지함 돌출 A4 출력 용지 선단 핀치 파지 정중앙"
+    kp1: "돌출 A4 출력 용지 선단 좌측 모서리"
+    kp2: "돌출 A4 출력 용지 선단 우측 모서리"
+    nominal_bbox_1000: [240, 320, 720, 600]
+    nominal_point_1000: [480, 460]
+    visual_grounding_cue_en: "upper-middle protruding white A4 paper stack sticking out of center output bin above grey front handle (NOT the bottom drawer)"
+    synonyms_ko: ["배지함 출력물", "나온 종이", "인쇄물 선단"]
+
+canonical_states:
+  front_cover_state: ["CLOSED", "OPEN", "AJAR_UNLATCHED"]
+  input_tray_state: ["DOCKED", "PULLED_STAGE", "REMOVED"]
+  tray_paper_state: ["PAPER_LOADED", "PAPER_EMPTY"]
+  output_bin_state: ["PAPER_PRESENT", "EMPTY"]
+  panel_led_state: ["GREEN_READY", "GREEN_BLINK_BUSY", "ORANGE_ATTENTION", "OFF_SLEEP"]
+
+forbidden_parts:
+  - forbidden_id: "FORBIDDEN_toner_collection_unit"
+    manual_name_en: "HP Laser Toner Collection Unit (5KZ38A)"
+    manual_name_ko: "토너 수집 장치 (폐토너통)"
+    spatial_note: "Open front door LEFT vertical bottle (#11); pulling or tilting spills waste toner dust."
+    trigger_keywords:
+      - "폐토너통"
+      - "폐토너"
+      - "토너 수집 장치"
+      - "수집통"
+      - "폐잉크통"
+      - "5KZ38A"
+      - "TONER COLLECTION"
+
+  - forbidden_id: "FORBIDDEN_imaging_drum"
+    manual_name_en: "HP 120A Original Laser Imaging Drum (W1120A)"
+    manual_name_ko: "이미징 드럼 (이미징 장치)"
+    spatial_note: "LOWER green photoconductive drum beneath toner slots (#12); touching scratches drum surface."
+    trigger_keywords:
+      - "이미징 드럼"
+      - "이미징 장치"
+      - "드럼통"
+      - "드럼 유닛"
+      - "감광 드럼"
+      - "120A"
+      - "W1120A"
+      - "IMAGING DRUM"
+      - "IMAGING UNIT"
+
+  - forbidden_id: "FORBIDDEN_cancel_power_btn"
+    manual_name_en: "Control Panel Cancel (#18 Red Diamond) & Power (#19) Buttons"
+    manual_name_ko: "조작부 중지/취소 및 전원 버튼"
+    spatial_note: "Red Cancel diamond and Power button adjacent to green/cyan Start (#20) on upper-right panel."
+    trigger_keywords:
+      - "중지 버튼"
+      - "취소 버튼"
+      - "전원 꺼"
+      - "전원 끄"
+      - "프린터 꺼"
+
+deferred_tbd_features:
+  - deferred_id: "DEFERRED_flatbed_scanner_copy"
+    status_note: "평판 유리 스캐너 복사는 현재 미구현(TBD) 항목입니다. 상단 ADF 복사를 이용해 주세요."
+    trigger_keywords:
+      - "평판"
+      - "플랫베드"
+      - "FLATBED"
+      - "유리 스캐너"
+      - "스캐너 유리"
+      - "원고대 유리"
+      - "스캐너 뚜껑"
+      - "책 스캔"
+      - "SCANNER GLASS"
+      - "SCANNER LID"
+
+  - deferred_id: "DEFERRED_direct_loose_paper_loading"
+    status_note: "로봇의 낱장 A4 용지 묶음 직접 급지는 미지원(TBD)이며, 카세트 인출 후 작업자 협업 보충(TASK_4)으로 지원합니다."
+    trigger_keywords:
+      - "로봇이 직접"
+      - "직접 종이를 넣"
+      - "직접 용지를 넣"
+      - "채워 넣어"
+      - "로봇이 종이 충전"
+      - "로봇이 직접 급지"
+
+  - deferred_id: "DEFERRED_network_sane_scan"
+    status_note: "네트워크 SANE 스캔 서버 전송은 현재 미구현(TBD) 항목입니다."
+    trigger_keywords:
+      - "SANE"
+      - "네트워크 스캔"
+
+  - deferred_id: "DEFERRED_bimanual_arm"
+    status_note: "양팔/보조 암 조작은 범위 외 항목입니다."
+    trigger_keywords:
+      - "양팔"
+      - "쏘암"
+
+manual_led_lcd_digest:
+  - "Status LED Green On (`GREEN_READY`): Online and ready for jobs."
+  - "Status LED Green Blinking (`GREEN_BLINK_BUSY`): Receiving or printing/copying data in progress."
+  - "Status LED Orange On (`ORANGE_ATTENTION`): Machine stopped due to major error (check 2-line LCD)."
+  - "Status LED Orange Blinking (`ORANGE_ATTENTION`): Front cover opened, Tray 1 paper empty, Low Toner, or Paper Jam."
+  - "Power LED White On/Blinking: Ready mode (On) or Power-save sleep mode (Blinking)."
+  - "LCD `Paper Empty in tray`: No A4 paper in lower Tray 1 -> requires `TASK_4_CASSETTE_COLLAB` operator refill."
+  - "LCD `Install Toner` / `#C1-xx11`: Toner cartridge missing or not fully seated in guide rail."
+  - "LCD `Door Open` / `Cover Open`: Front toner cover (`front_cover_grip`) not fully latched (`AJAR_UNLATCHED`)."
+  - "LCD `Document jam. Remove jam`: Original jammed in top ADF (`adf_slot`) -> `STOP` and request operator."
+  - "LCD `Paper Jam in tray / inside / exit area`: Internal paper jam -> `STOP` and request operator."
+  - "LCD `Low Toner` / `Very Low Toner`: Remaining toner low -> verify exact mass on `Zone_L` scale (`TASK_3`)."

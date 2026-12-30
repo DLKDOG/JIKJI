@@ -8,7 +8,10 @@ from modules.common.workcell.collision_spec import (
     min_sphere_plane_clearance_m,
 )
 from modules.common.workcell.zones import (
+    CANONICAL_FULL_TONER_ORDER,
+    LEGACY_TARGET_DEVICE_ALIASES,
     TARGET_DEVICE,
+    TARGET_DEVICE_DISPLAY_NAME,
     CoreTaskCode,
     FrontMutexRegion,
     TonerSlot,
@@ -17,11 +20,14 @@ from modules.common.workcell.zones import (
 )
 
 __all__ = [
+    "CANONICAL_FULL_TONER_ORDER",
     "CollisionSphere",
     "CoreTaskCode",
     "DEFAULT_LINK6_SPHERES",
     "FrontMutexRegion",
+    "LEGACY_TARGET_DEVICE_ALIASES",
     "TARGET_DEVICE",
+    "TARGET_DEVICE_DISPLAY_NAME",
     "TonerSlot",
     "ToolPayloadProfile",
     "ZoneBounds",

@@ -3,7 +3,7 @@
 * **문서 버전 / 상태**: **`V1.0`** (`ADR-001 ~ ADR-005` 실전화·데이터 프로세싱·다회차 학습 `.pt` 외부 격리 반영 현행화본)
 * **작성·개정일**: `2026-12-26` (초판) / `2026-12-28` (`ADR-002 ~ ADR-005` 및 Git 선택 문서 추적 반영)
 * **상위 큰 그림 문서**: [`01_JIKJI_7대직교모듈_전체큰그림_V1.0.md`](./01_JIKJI_7대직교모듈_전체큰그림_V1.0.md)
-* **연계 의사결정 기록집**: [`decisions/00_ADR_목차_및_작성템플릿.md`](./decisions/00_ADR_목차_및_작성템플릿.md) (`ADR-001` ~ `ADR-005`)
+* **연계 의사결정 기록집**: [`decisions/00_ADR_목차_및_작성템플릿.md`](../../09_결정기록_및_계약/adr/00_ADR_목차_및_작성템플릿.md) (`ADR-001` ~ `ADR-005`)
 * **연계 누적 토론 로그**: [`04_JIKJI_모듈러아키텍처_집중토론기록_V1.0.md`](./04_JIKJI_모듈러아키텍처_집중토론기록_V1.0.md)
 * **연계 운영 규약**: [`03_멀티PC_동기화_Git_및_대용량에셋_운영규약_V1.0.md`](./03_멀티PC_동기화_Git_및_대용량에셋_운영규약_V1.0.md)
 
@@ -142,7 +142,7 @@ modules/common/
 ```text
 modules/data/
 ├── collectors/              # ① 현장 경량 분업 수집 · 티칭 도구
-│   ├── camera_sweep.py      #   • 가짜 손목/카메라 단독 스윕 & 저울 LCD 버스트 촬영 (노출·WB·D455f Emitter ON 고정)
+│   ├── camera_sweep.py      #   • 로봇 장착 듀얼 카메라(D405+D455f) 스윕 & 저울 LCD 버스트 세션 메타 생성기 (노출·WB·Emitter ON 고정)
 │   ├── pose_teacher.py      #   • 로봇 OBS_* / Anchor Pose 위치 티칭 및 Hand-Eye / 중량·저항력 실측 기록
 │   └── motion_recorder.py   #   • 로봇 구동 중 50Hz 위치·외력 토크·그리퍼 전류 + D405 프레임 동기 녹화
 ├── motion_lab/              # ② 수집·실험용 로봇 움직임 코드(.py) 작업장 (로그와 세트로 Data Pool에 패키징)
@@ -246,7 +246,7 @@ modules/training/
 ```text
 modules/robot_runtime/
 ├── perception/              # ① [전략 01 파트 A + 전략 02 파트 B] 실시간 비전(30Hz) & 이음매 오차 0 리셋
-│   ├── detectors/           #   • 플러그인 스왑: aruco_stub.py(W2 마커 스텁) <-> trt_student.py(W3+ 학생 YOLO .trt + 순정 hand/person)
+│   ├── detectors/           #   • 플러그인 스왑: trt_student.py(실물 YOLO .trt + 순정 hand/person) & aruco_stub.py(오프라인 단위테스트용 Mock)
 │   └── geometry_3d/         #   • Hand-Eye TF2 변환, 그리퍼 D405 초근접 역투영 ANCHOR_RESET(seam_delta_6d 오차 0 초기화),
 │                            #     백색 용지 외곽 평면 보간, Zone R 빈 박스 적층고 Z_stack, 3D 점유(HUMAN_PRESENT/UNKNOWN_OBJECT)
 │
@@ -303,15 +303,16 @@ modules/vllm_service/
 │   ├── frozen_rules_loader.py # • artifacts/models/releases/의 'rules_frozen.md'(교사 전이 지식) 마운트 및 버전 검증
 │   └── guided_json.py       #   • common.contracts.tier1_schemas 연동 100% 스키마 보장 Guided JSON 디코딩 래퍼
 │
-├── capabilities/            # ③ [전략 04·01] 3대 비동기 인지 추론 모듈 (모션 중 호출 절대 없음, 정지 시에만 수행)
+├── capabilities/            # ③ [전략 04·01 & ADR-007] 4대 비동기 인지 추론 모듈 (모션 중 호출 절대 없음, 정지 시에만 수행)
 │   ├── intent_dispatcher.py #   • [모드 B] 자연어 지시 -> JIKJI_DISPATCH_V1.0 정형 작업 큐 변환 (모호/미지원 명령 보류)
 │   ├── exception_advisor.py #   • [예외 자문] UNKNOWN_OBJECT / SCENE_BLOCKED 이미지 -> PROCEED | WAIT | STOP
 │   │                        #     (단방향 Fail-Safe: 1선 비전 HUMAN_PRESENT 안전 잠금 해제 권한 원천 차단)
-│   └── scale_voting_ocr.py  #   • [Task 3-C] Zone L 파란색 백라이트 전자저울 LCD 5~7장 다수결 보팅 VLM-OCR
-│                            #     (>=4장 +-1.0g 합의 시 중앙값 채택, 반사광 불일치 시 1cm 시프트 재촬영 코드 반환)
+│   ├── scale_voting_ocr.py  #   • [Task 3-C] Zone L 파란색 백라이트 전자저울 LCD 5~7장 다수결 보팅 VLM-OCR
+│   │                        #     (>=4장 +-1.0g 합의 시 중앙값 채택, 반사광 불일치 시 1cm 시프트 재촬영 코드 반환)
+│   └── grounding_parameterizer.py # • [Level 3 · ADR-007] 1-Pass 2D 어포던스([0,1000] bbox+action_point) & 4축 단방향 제어/안전 파라미터 조율
 │
 ├── api_server/              # ④ 경량 HTTP 추론 게이트웨이 (기본 http://localhost:8000)
-│   └── app.py               #   • /health, /v1/dispatch_intent, /v1/advise_exception, /v1/read_scale_lcd 엔드포인트
+│   └── app.py               #   • /health, /v1/warmup, /v1/dispatch_intent, /v1/advise_exception, /v1/read_scale_lcd, /v1/ground_and_parameterize
 │
 └── benchmarks/              # ⑤ 단독 정량 벤치마크 & 양대 호스트 연동 자가진단 스위트
     ├── eval_ab_shadow.py    #   • 표준 Qwen3-VL(4B-FP16 / 8B-AWQ) 파인튜닝 전/후 채점(>=95%, OCR >=98%) 및 [Option] 시간 여유 시 Qwen4 등 신규 모델 비교

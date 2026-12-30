@@ -1,10 +1,11 @@
-"""Static-Scene Visual Exception Advisor enforcing One-Way Fail-Safe (`HUMAN_PRESENT` never unlocked)."""
+"""Static-Scene Visual Exception Advisor with `HP Color Laser MFP 179` LED/LCD CAG Card & One-Way Fail-Safe."""
 from __future__ import annotations
 
 import os
 from pathlib import Path
 import urllib.error
 
+from modules.common.contracts.ontology import build_cag_static_ontology_card, build_manual_led_lcd_card
 from modules.common.contracts.tier1_schemas import AdvisoryDecision, AdvisoryResponse, SceneSafetyStatus
 from modules.common.workcell.zones import ZoneId
 from modules.vllm_service.knowledge_bank.frozen_rules_loader import load_frozen_rules_bank
@@ -12,6 +13,18 @@ from modules.vllm_service.knowledge_bank.guided_json import ADVISORY_VLM_JSON_SC
 from modules.vllm_service.knowledge_bank.vllm_openai_client import (
     LocalVllmEngineClient,
     encode_image_to_data_url,
+)
+
+STATIC_ADVISORY_SYSTEM_PROMPT = (
+    "You are the Tier-1 Static-Scene Safety & MFP Troubleshooting Advisor for JIKJI (`HP Color Laser MFP 179 series`).\n"
+    + build_cag_static_ontology_card()
+    + "\n\n[HP Color Laser MFP 179 Status LED & 2-Line LCD Reference]\n"
+    + build_manual_led_lcd_card()
+    + "\n\nInspect the workcell camera frame and return a strict JSON advisory (`PROCEED`, `WAIT`, or `STOP`).\n"
+    "- If a foreign object (cup, tool, wrapper, box) blocks or sits on the tray/zone, return `STOP` (`RULE_T4_03_FOREIGN_OBJECT_ON_TRAY`).\n"
+    "- If Status LED is Orange or front cover is `AJAR_UNLATCHED` or paper jam is visible, return `STOP` or `WAIT` with the manual diagnosis.\n"
+    "- If a human hand/person is visible or 1st-line status is `HUMAN_PRESENT`, return `WAIT` (`RULE_G_01_ONE_WAY_FAILSAFE`).\n"
+    "- Return `PROCEED` ONLY when the target zone is clearly free of hazards and 1st-line status is NOT `HUMAN_PRESENT`."
 )
 
 
@@ -22,7 +35,7 @@ def advise_visual_exception(
     trigger_zone: str | ZoneId,
     first_line_status: str | SceneSafetyStatus,
     proposed_vllm_decision: str | AdvisoryDecision = AdvisoryDecision.WAIT,
-    observation_note: str = "Static scene evaluated under frozen rules.",
+    observation_note: str = "Static scene evaluated under frozen rules and HP 179 ontology.",
     image_b64: str | None = None,
     image_path: str | Path | None = None,
     backend: str | None = None,
@@ -36,29 +49,21 @@ def advise_visual_exception(
     eng = client or LocalVllmEngineClient()
 
     if mode_cfg != "mock" and has_image and (mode_cfg == "vllm" or eng.is_online()):
-        data_url = encode_image_to_data_url(image_b64_or_url=image_b64, image_path=image_path)
+        data_url = encode_image_to_data_url(image_b64_or_url=image_b64, image_path=image_path, max_side_px=512)
         rules = load_frozen_rules_bank()
-        sys_prompt = (
-            "You are the Tier-1 Static-Scene Safety Exception Advisor for JIKJI (`color_laser_mfp`).\n"
-            "Inspect the workcell camera frame and return a strict JSON advisory (`PROCEED`, `WAIT`, or `STOP`).\n"
-            "- If a foreign object (cup, tool, plastic wrapper, box, obstacle) blocks or sits on the tray/zone, "
-            "return `STOP` (`RULE_T4_03_FOREIGN_OBJECT_ON_TRAY`).\n"
-            "- If a human hand/person is visible or 1st-line status is `HUMAN_PRESENT`, return `WAIT` (`RULE_G_01_ONE_WAY_FAILSAFE`).\n"
-            "- Return `PROCEED` ONLY when the target zone is clearly free of hazards/foreign objects and 1st-line status is NOT `HUMAN_PRESENT`.\n\n"
-            f"{rules.raw_markdown}"
-        )
         user_prompt = (
             f"active_task={active_task}, trigger_zone={zone.value}, "
-            f"first_line_scene_status={status.value}. Analyze the scene image and advise."
+            f"first_line_scene_status={status.value}, failsafe_loaded={rules.has_one_way_failsafe_rule}. "
+            "Analyze the scene image and advise."
         )
         try:
             vlm_out = eng.chat_structured_json(
-                system_prompt=sys_prompt,
+                system_prompt=STATIC_ADVISORY_SYSTEM_PROMPT,
                 user_prompt=user_prompt,
                 schema_name="jikji_advisory_v1",
                 json_schema=ADVISORY_VLM_JSON_SCHEMA,
                 image_data_urls=[data_url],
-                max_tokens=220,
+                max_tokens=180,
                 temperature=0.0,
             )
             resp = AdvisoryResponse(

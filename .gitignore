@@ -19,6 +19,7 @@ docs/*
 !docs/00_폴더구조_및_코드아키텍처
 !docs/01_PRD
 !docs/02_전략문서
+!docs/09_결정기록_및_계약
 
 # Artifacts warehouse (models, TRT caches, SQLite/logs, and external data_pool symlink)
 artifacts/*

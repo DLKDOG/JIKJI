@@ -33,11 +33,11 @@ class ScaleVotingOutcome:
 def vote_scale_lcd_readings(
     frame_readings_g: Sequence[float | None],
     *,
-    valid_window_g: tuple[float, float] = (350.0, 550.0),
+    valid_window_g: tuple[float, float] = (330.0, 550.0),
     min_consensus_frames: int = 4,
     tolerance_g: float = 1.0,
 ) -> ScaleVotingOutcome:
-    """Apply physical weight window `[350, 550]g` and `>=4` frame `+-1.0g` consensus median voting."""
+    """Apply physical weight window `[330, 550]g` and `>=4` frame `+-1.0g` consensus median voting."""
     low_g, high_g = float(valid_window_g[0]), float(valid_window_g[1])
     valid = [float(x) for x in frame_readings_g if x is not None and (low_g <= float(x) <= high_g)]
     if len(valid) < min_consensus_frames:
@@ -112,9 +112,9 @@ def read_and_vote_scale_lcd(
     t0 = time.perf_counter()
     data_urls: list[str] = []
     if images_b64:
-        data_urls.extend(encode_image_to_data_url(image_b64_or_url=b) for b in images_b64)
+        data_urls.extend(encode_image_to_data_url(image_b64_or_url=b, max_side_px=640) for b in images_b64)
     if image_paths:
-        data_urls.extend(encode_image_to_data_url(image_path=p) for p in image_paths)
+        data_urls.extend(encode_image_to_data_url(image_path=p, max_side_px=640) for p in image_paths)
 
     mode_cfg = (backend or os.environ.get("JIKJI_VLLM_BACKEND", "auto")).strip().lower()
     eng = client or LocalVllmEngineClient()

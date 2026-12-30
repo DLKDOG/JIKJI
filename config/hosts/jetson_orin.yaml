@@ -36,7 +36,7 @@ control_tower:
   status_stream_hz: 10.0
 
 hardware_ports:
-  doosan_ip: "192.168.137.100"
+  doosan_ip: "110.120.1.52"               # Confirmed lab E0509 IP (factory default: "192.168.137.100")
   rh_p12_usb_port: "/dev/ttyUSB0"
   d405_usb_bus_hint: "orin_usb3_host_controller_1"
   d455f_usb_bus_hint: "orin_usb3_host_controller_2"

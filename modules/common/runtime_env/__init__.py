@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from modules.common.runtime_env.resolver import (
+    CONFIG_DIR,
     PROJECT_ROOT,
     RuntimeContext,
     deep_merge_dicts,
@@ -14,6 +15,7 @@ from modules.common.runtime_env.resolver import (
 )
 
 __all__ = [
+    "CONFIG_DIR",
     "PROJECT_ROOT",
     "RuntimeContext",
     "deep_merge_dicts",

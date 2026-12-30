@@ -1,14 +1,16 @@
-"""5-Zone Spatial Layout (`Zone_C/R/L/H/G`), Front 3-Zone Mutex IDs, and neutral device constants."""
+"""5-Zone Spatial Layout (`Zone_C/R/L/H/G`), Front 3-Zone Mutex IDs, and official HP 179 device constants (`ADR-008`)."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import StrEnum
 
-TARGET_DEVICE = "color_laser_mfp"
+TARGET_DEVICE = "hp_color_laser_mfp_179"
+TARGET_DEVICE_DISPLAY_NAME = "HP Color Laser MFP 179 series"
+LEGACY_TARGET_DEVICE_ALIASES: tuple[str, ...] = ("color_laser_mfp", "hp_color_laser_mfp_178_179")
 
 
 class ZoneId(StrEnum):
-    ZONE_C = "Zone_C"  # 우측 전방 상향 단상(+10~15cm) 컬러 레이저 복합기 (90도 +Y 내향)
+    ZONE_C = "Zone_C"  # 우측 전방 상향 단상(+10~15cm) HP Color Laser MFP 179 series (90도 +Y 내향)
     ZONE_R = "Zone_R"  # 우측 근접 보조 테이블 후방 경사형(10~15도) A4 빈 박스
     ZONE_L = "Zone_L"  # 좌측 보조 테이블 라이저 단상 외부 디지털 전자저울 (-X 베이스 향 파란색 LCD)
     ZONE_H = "Zone_H"  # 전방 중앙 알루미늄 메인 데크 카세트 +Y 인출 거치 및 +X 작업자 협업 급지 구역
@@ -26,6 +28,14 @@ class TonerSlot(StrEnum):
     C = "C"
     M = "M"
     Y = "Y"
+
+
+CANONICAL_FULL_TONER_ORDER: tuple[TonerSlot, ...] = (
+    TonerSlot.Y,
+    TonerSlot.M,
+    TonerSlot.C,
+    TonerSlot.K,
+)
 
 
 class CoreTaskCode(StrEnum):

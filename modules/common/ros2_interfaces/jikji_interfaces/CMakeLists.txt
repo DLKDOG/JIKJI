@@ -17,6 +17,8 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "msg/MissionStatus.msg"
   "srv/OperatorConfirm.srv"
   "srv/ExceptionAdvisory.srv"
+  "srv/GroundingTuning.srv"
+  "srv/ReadScaleLcd.srv"
   "action/PerceptionMeasure.action"
   "action/DispatchTask.action"
   "action/ExecuteSubSkill.action"

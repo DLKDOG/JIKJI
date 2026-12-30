@@ -1,0 +1,135 @@
+# JIKJI V1.0 Declarative Data Collection Shot Plan & K=3 Keypoint Guide
+# Loaded by `modules/data/console/` (:8091). Swap this YAML to reuse the console on future robot tasks.
+schema_version: "1.0"
+project: "team6_JIKJI"
+target_device: "hp_color_laser_mfp_179"
+ontology_contract: "C02_workcell_canonical_ontology_v1"
+default_pendant_url: "http://127.0.0.1:8090"
+
+k3_classes:
+  0:
+    name: "toner_cartridge_K"
+    kp0: "좌·우 손잡이 사이 본체 중앙 파지 지점 (CoM · 2단계 재파지)"
+    kp1: "좌측 돌출 손잡이 파지 중앙 (기어 없는 쪽 · 1단계 인출)"
+    kp2: "우측 돌출 손잡이 파지 중앙 (흰 기어·격자 레버 쪽 · 1단계 인출)"
+  1:
+    name: "toner_cartridge_C"
+    kp0: "좌·우 손잡이 사이 본체 중앙 파지 지점 (CoM · 2단계 재파지)"
+    kp1: "좌측 돌출 손잡이 파지 중앙 (기어 없는 쪽 · 1단계 인출)"
+    kp2: "우측 돌출 손잡이 파지 중앙 (흰 기어·격자 레버 쪽 · 1단계 인출)"
+  2:
+    name: "toner_cartridge_M"
+    kp0: "좌·우 손잡이 사이 본체 중앙 파지 지점 (CoM · 2단계 재파지)"
+    kp1: "좌측 돌출 손잡이 파지 중앙 (기어 없는 쪽 · 1단계 인출)"
+    kp2: "우측 돌출 손잡이 파지 중앙 (흰 기어·격자 레버 쪽 · 1단계 인출)"
+  3:
+    name: "toner_cartridge_Y"
+    kp0: "좌·우 손잡이 사이 본체 중앙 파지 지점 (CoM · 2단계 재파지)"
+    kp1: "좌측 돌출 손잡이 파지 중앙 (기어 없는 쪽 · 1단계 인출)"
+    kp2: "우측 돌출 손잡이 파지 중앙 (흰 기어·격자 레버 쪽 · 1단계 인출)"
+  4:
+    name: "toner_slot_K"
+    kp0: "블랙 빈 슬롯 입구 하단 립(턱) 정중앙"
+    kp1: "블랙 슬롯 왼쪽 가이드 레일 입구 끝점"
+    kp2: "블랙 슬롯 오른쪽 가이드 레일 입구 끝점"
+  5:
+    name: "toner_slot_C"
+    kp0: "시안 빈 슬롯 입구 하단 립(턱) 정중앙"
+    kp1: "시안 슬롯 왼쪽 가이드 레일 입구 끝점"
+    kp2: "시안 슬롯 오른쪽 가이드 레일 입구 끝점"
+  6:
+    name: "toner_slot_M"
+    kp0: "마젠타 빈 슬롯 입구 하단 립(턱) 정중앙"
+    kp1: "마젠타 슬롯 왼쪽 가이드 레일 입구 끝점"
+    kp2: "마젠타 슬롯 오른쪽 가이드 레일 입구 끝점"
+  7:
+    name: "toner_slot_Y"
+    kp0: "옐로 빈 슬롯 입구 하단 립(턱) 정중앙"
+    kp1: "옐로 슬롯 왼쪽 가이드 레일 입구 끝점"
+    kp2: "옐로 슬롯 오른쪽 가이드 레일 입구 끝점"
+  8:
+    name: "digital_scale_platter_lcd"
+    kp0: "전자저울 수평 짐판 정중앙"
+    kp1: "파란색 백라이트 LCD 숫자창 좌상단 꼭짓점"
+    kp2: "파란색 백라이트 LCD 숫자창 우하단 꼭짓점"
+  9:
+    name: "collection_box_opening"
+    kp0: "우측 경사 A4 빈 박스 전면 개구부 중심점"
+    kp1: "전면 개구부 하단 좌측 내벽 모서리"
+    kp2: "전면 개구부 하단 우측 내벽 모서리"
+  10:
+    name: "adf_slot"
+    kp0: "상단 ADF 원고 투입 롤러 기준선 정중앙"
+    kp1: "좌측 원본 너비 조절 가이드 내측 끝점"
+    kp2: "우측 원본 너비 조절 가이드 내측 끝점"
+  11:
+    name: "copy_button"
+    kp0: "전면 조작부 시작(Start · 흑백/컬러 다이아몬드) 또는 복사(Copy 모드) 물리 버튼 정중앙"
+    kp1: "대상 물리 버튼 외곽 좌측 경계점 (#8 Copy 모드 vs #20 Start 흑백/컬러 구분)"
+    kp2: "대상 물리 버튼 외곽 우측 경계점"
+  12:
+    name: "front_cover_grip"
+    kp0: "앞덮개 상단 중앙 개폐 손잡이 홈(Front handle) 정중앙"
+    kp1: "하단 좌측 힌지축 전면 기준점"
+    kp2: "하단 우측 힌지축 전면 기준점"
+  13:
+    name: "input_tray_handle"
+    kp0: "용지함 전면 인출 손잡이 홈 정중앙 (주 파지점)"
+    kp1: "전면 인출 손잡이 홈 좌측 끝단"
+    kp2: "전면 인출 손잡이 홈 우측 끝단"
+  14:
+    name: "input_slot_lower"
+    kp0: "본체 하부 카세트 빈 슬롯 입구 정중앙"
+    kp1: "하부 슬롯 좌측 레일 입구"
+    kp2: "하부 슬롯 우측 레일 입구"
+  15:
+    name: "output_bin_paper"
+    kp0: "배지함 돌출 A4 출력 용지 선단 핀치 파지 정중앙"
+    kp1: "돌출 A4 출력 용지 선단 좌측 모서리"
+    kp2: "돌출 A4 출력 용지 선단 우측 모서리"
+
+shot_items:
+  # Plan 01: Physical Mechanism Resistance
+  - {id: "P01_COVER_LATCH", plan: "Plan 01", title: "전면 커버 개방 초기 래치 저항력", capture_kind: "contact_50hz", zone_id: "Zone_C", target_name: "front_cover_latch_open", target_state: "g1_5pct", camera_scope: "gripper_cam", trigger_mode: "periodic", quota: 1}
+  - {id: "P01_TONER_RAIL",  plan: "Plan 01", title: "토너 슬롯 슬라이드 마찰·클릭력", capture_kind: "contact_50hz", zone_id: "Zone_C", target_name: "toner_rail_slide", target_state: "g1_5pct", camera_scope: "gripper_cam", trigger_mode: "periodic", quota: 1}
+  - {id: "P01_TRAY_LATCH",  plan: "Plan 01", title: "하부 카세트 끝단 결속 클릭력", capture_kind: "contact_50hz", zone_id: "Zone_C", target_name: "lower_cassette_latch", target_state: "g1_5pct", camera_scope: "gripper_cam", trigger_mode: "periodic", quota: 1}
+  - {id: "P01_COPY_BTN",    plan: "Plan 01", title: "Copy 물리 버튼 택트 클릭 반력", capture_kind: "contact_50hz", zone_id: "Zone_C", target_name: "copy_button_press", target_state: "g1_5pct", camera_scope: "gripper_cam", trigger_mode: "periodic", quota: 1}
+
+  # Plan 02: Single Objects (52 Sweep Sessions)
+  - {id: "P02_TONER_K", plan: "Plan 02", title: "단품 블랙(K) 토너 다각도 스윕", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "toner_cartridge_K", target_state: "single_part", camera_scope: "ALL", trigger_mode: "settle_snapshot", class_id: 0, quota: 4}
+  - {id: "P02_TONER_C", plan: "Plan 02", title: "단품 시안(C) 토너 다각도 스윕", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "toner_cartridge_C", target_state: "single_part", camera_scope: "ALL", trigger_mode: "settle_snapshot", class_id: 1, quota: 4}
+  - {id: "P02_TONER_M", plan: "Plan 02", title: "단품 마젠타(M) 토너 다각도 스윕", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "toner_cartridge_M", target_state: "single_part", camera_scope: "ALL", trigger_mode: "settle_snapshot", class_id: 2, quota: 4}
+  - {id: "P02_TONER_Y", plan: "Plan 02", title: "단품 옐로(Y) 토너 다각도 스윕", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "toner_cartridge_Y", target_state: "single_part", camera_scope: "ALL", trigger_mode: "settle_snapshot", class_id: 3, quota: 4}
+  - {id: "P02_TRAY",    plan: "Plan 02", title: "단품 분리형 급지 카세트(용지덮개 닫힘/개방·내부 폭/길이 가이드·A4레버)", capture_kind: "vision_sweep", zone_id: "Zone_H", target_name: "input_tray_handle", target_state: "cover_closed_or_open_guides", camera_scope: "ALL", trigger_mode: "settle_snapshot", class_id: 13, quota: 10}
+  - {id: "P02_BOX",     plan: "Plan 02", title: "Zone_R 경사형 A4 빈 박스(0~50매)", capture_kind: "vision_sweep", zone_id: "Zone_R", target_name: "collection_box_opening", target_state: "stack_levels", camera_scope: "ALL", trigger_mode: "settle_snapshot", class_id: 9, quota: 10}
+  - {id: "P02_SCALE",   plan: "Plan 02", title: "Zone_L 디지털 전자저울 외형·짐판", capture_kind: "vision_sweep", zone_id: "Zone_L", target_name: "digital_scale_platter_lcd", target_state: "empty_or_loaded", camera_scope: "ALL", trigger_mode: "settle_snapshot", class_id: 8, quota: 8}
+  - {id: "P02_PAPER",   plan: "Plan 02", title: "단품 A4 출력 용지(1/10/35매/휨)", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "output_bin_paper", target_state: "PAPER_PRESENT", camera_scope: "ALL", trigger_mode: "settle_snapshot", class_id: 15, quota: 8}
+
+  # Plan 03: Color Laser MFP In-Situ & Empty Slots (68 Sweep Sessions)
+  - {id: "P03_GLOBAL",     plan: "Plan 03", title: "D455f 복합기 전역 상태 조합 12종(4면 외관·상면·개폐)", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "printer_global_state", target_state: "cover_and_paper_states", camera_scope: "wrist_cam", trigger_mode: "settle_snapshot", quota: 16}
+  - {id: "P03_BAY_FULL",   plan: "Plan 03", title: "인시투 토너 베이 내부(4색 장착·경사/수평 레일·폐토너통·드럼 손잡이)", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "toner_bay_insitu", target_state: "installed_rails_waste_drum", camera_scope: "ALL", trigger_mode: "settle_snapshot", quota: 6}
+  - {id: "P03_SLOT_K",     plan: "Plan 03", title: "★ 인시투 블랙(K) 빈 슬롯 수평 레일 입구", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "toner_slot_K", target_state: "slot_K_empty", camera_scope: "gripper_cam", trigger_mode: "settle_snapshot", class_id: 4, quota: 3}
+  - {id: "P03_SLOT_C",     plan: "Plan 03", title: "★ 인시투 시안(C) 빈 슬롯 사선 레일 입구", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "toner_slot_C", target_state: "slot_C_empty", camera_scope: "gripper_cam", trigger_mode: "settle_snapshot", class_id: 5, quota: 3}
+  - {id: "P03_SLOT_M",     plan: "Plan 03", title: "★ 인시투 마젠타(M) 빈 슬롯 사선 레일 입구", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "toner_slot_M", target_state: "slot_M_empty", camera_scope: "gripper_cam", trigger_mode: "settle_snapshot", class_id: 6, quota: 3}
+  - {id: "P03_SLOT_Y",     plan: "Plan 03", title: "★ 인시투 옐로(Y) 빈 슬롯 사선 레일 입구", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "toner_slot_Y", target_state: "slot_Y_empty", camera_scope: "gripper_cam", trigger_mode: "settle_snapshot", class_id: 7, quota: 3}
+  - {id: "P03_OUT_BIN",    plan: "Plan 03", title: "인시투 중앙 배지부 용지 & 배지 받침대(펼침/접힘·0~50매)", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "output_bin_paper", target_state: "PAPER_PRESENT", camera_scope: "gripper_cam", trigger_mode: "settle_snapshot", class_id: 15, quota: 10}
+  - {id: "P03_ADF",        plan: "Plan 03", title: "인시투 상단 ADF 급지·배지부(폭 가이드·우측 보조 받침대 펼침)", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "adf_slot", target_state: "empty_paper_guide_ext_flap", camera_scope: "gripper_cam", trigger_mode: "settle_snapshot", class_id: 10, quota: 8}
+  - {id: "P03_COPY_BTN",   plan: "Plan 03", title: "인시투 전면 조작부(#8 Copy 모드·#20 Start 흑백/컬러·LCD·LED)", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "copy_button", target_state: "power_off_on_ready_glare", camera_scope: "gripper_cam", trigger_mode: "settle_snapshot", class_id: 11, quota: 6}
+  - {id: "P03_COVER_GRIP", plan: "Plan 03", title: "인시투 닫힌 앞덮개 상단 개폐 손잡이 홈(Front handle)", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "front_cover_grip", target_state: "cover_closed_latched", camera_scope: "gripper_cam", trigger_mode: "settle_snapshot", class_id: 12, quota: 4}
+  - {id: "P03_LOW_SLOT",   plan: "Plan 03", title: "★ 인시투 본체 하부 빈 카세트 슬롯 레일 입구", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "input_slot_lower", target_state: "lower_slot_empty", camera_scope: "gripper_cam", trigger_mode: "settle_snapshot", class_id: 14, quota: 4}
+  - {id: "P03_SCAN_GLASS", plan: "Plan 03", title: "인시투 스캔 덮개 개방 & 평판 스캔 유리(정렬 기준각·ADF 유리띠)", capture_kind: "vision_sweep", zone_id: "Zone_C", target_name: "scanner_glass_platen", target_state: "lid_open_glass_reg_guide", camera_scope: "ALL", trigger_mode: "settle_snapshot", quota: 2}
+
+  # Plan 04: Scale LCD OCR & VLM Safety/Exception
+  - {id: "P04_SCALE_LCD", plan: "Plan 04", title: "전자저울 파란색 LCD 0~9 커버 버스트", capture_kind: "scale_lcd_burst", zone_id: "Zone_L", target_name: "digital_scale_lcd", target_state: "standard_or_glare", camera_scope: "gripper_cam", trigger_mode: "settle_snapshot", quota: 60}
+  - {id: "P04_EXC_OBJ",   plan: "Plan 04", title: "미등록 외부 장애물(UNKNOWN_OBJECT)", capture_kind: "exception_scene", zone_id: "Zone_H", target_name: "unknown_obstacle", target_state: "mug_tool_cable", camera_scope: "ALL", trigger_mode: "settle_snapshot", quota: 100}
+  - {id: "P04_EXC_ANOM",  plan: "Plan 04", title: "복합기 기구 비정상 예외(후크 미결속 덜닫힘·반개방·편심 등)", capture_kind: "exception_scene", zone_id: "Zone_C", target_name: "mfp_anomaly_state", target_state: "pre_click_unlatched_tilted", camera_scope: "ALL", trigger_mode: "settle_snapshot", quota: 60}
+  - {id: "P04_TASK4_SEQ", plan: "Plan 04", title: "Task 4 Zone_H 작업자 급지·아차사고", capture_kind: "vision_sweep", zone_id: "Zone_H", target_name: "task4_human_refill", target_state: "normal_or_reentry", camera_scope: "ALL", trigger_mode: "periodic", quota: 20}
+
+  # Plan 05: 7 Contact Mini-Brains 50Hz Teleop (227 Episodes)
+  - {id: "P05_S1A", plan: "Plan 05", title: "[1-A] 배지 돌출 용지 핀치·인출 (50Hz)", capture_kind: "contact_50hz", zone_id: "Zone_C", target_name: "subskill_1A_paper_pinch", target_state: "nominal_or_offset", camera_scope: "gripper_cam", trigger_mode: "periodic", subskill_id: "1-A", quota: 40}
+  - {id: "P05_S1C", plan: "Plan 05", title: "[1-C] Zone_R 빈 박스 Z_stack 적층 (50Hz)", capture_kind: "contact_50hz", zone_id: "Zone_R", target_name: "subskill_1C_box_zstack", target_state: "zstack_4levels", camera_scope: "gripper_cam", trigger_mode: "periodic", subskill_id: "1-C", quota: 30}
+  - {id: "P05_S2A", plan: "Plan 05", title: "[2-A] 상단 ADF 원고 끝단 투입 (50Hz)", capture_kind: "contact_50hz", zone_id: "Zone_C", target_name: "subskill_2A_adf_insert", target_state: "sheets_1_5_15", camera_scope: "gripper_cam", trigger_mode: "periodic", subskill_id: "2-A", quota: 30}
+  - {id: "P05_S2C", plan: "Plan 05", title: "[2-C] 전면 패널 Copy 버튼 순응 클릭 (50Hz)", capture_kind: "contact_50hz", zone_id: "Zone_C", target_name: "subskill_2C_copy_click", target_state: "center_or_4mm_offset", camera_scope: "gripper_cam", trigger_mode: "periodic", subskill_id: "2-C", quota: 20}
+  - {id: "P05_S3B", plan: "Plan 05", title: "[3-B] 단일 팔 4색 토너 수평 인출 (50Hz)", capture_kind: "contact_50hz", zone_id: "Zone_C", target_name: "subskill_3B_toner_extract", target_state: "slot_K_C_M_Y", camera_scope: "gripper_cam", trigger_mode: "periodic", subskill_id: "3-B", quota: 32}
+  - {id: "P05_S3D", plan: "Plan 05", title: "[3-D] ±5mm 토너 레일 수평 재장착 (50Hz)", capture_kind: "contact_50hz", zone_id: "Zone_C", target_name: "subskill_3D_toner_insert", target_state: "nominal_and_backoff", camera_scope: "gripper_cam", trigger_mode: "periodic", subskill_id: "3-D", quota: 40}
+  - {id: "P05_S4B", plan: "Plan 05", title: "[4-B] 중량 급지 카세트 하부 결속 (50Hz)", capture_kind: "contact_50hz", zone_id: "Zone_C", target_name: "subskill_4B_cassette_dock", target_state: "load_3levels", camera_scope: "gripper_cam", trigger_mode: "periodic", subskill_id: "4-B", quota: 35}

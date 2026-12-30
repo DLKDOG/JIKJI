@@ -5,6 +5,7 @@ from typing import Any
 import numpy as np
 
 from modules.common.contracts.skill_specs import SubSkillId
+from modules.common.contracts.tier1_schemas import PreSkillAssist, SkillRuntimeTuning
 from modules.common.math3d.transforms import pose_zyz_to_se3, rotvec_rad_to_matrix, se3_to_pose_zyz
 from modules.robot_runtime.micro_skills.paper_edge_assist import generate_paper_edge_assist_steps
 from modules.robot_runtime.micro_skills.trt_engine_loader import LoadedSubSkillEngine
@@ -31,8 +32,11 @@ class MicroSkillRunner:
         *,
         can_pinch: bool = True,
         rgbd_crop: np.ndarray | None = None,
+        runtime_tuning: SkillRuntimeTuning | None = None,
     ) -> dict[str, Any]:
-        used_assist = engine.spec.subskill_id == SubSkillId.S1A_PAPER_PINCH and not can_pinch
+        safe_tuning = runtime_tuning.clamp_tighten_only() if runtime_tuning is not None else None
+        assist_requested = safe_tuning is not None and safe_tuning.pre_skill_assist == PreSkillAssist.PAPER_EDGE_ASSIST
+        used_assist = engine.spec.subskill_id == SubSkillId.S1A_PAPER_PINCH and ((not can_pinch) or assist_requested)
         assist_phase: str | None = None
         if used_assist:
             step_item = self._assist_steps[self._assist_cursor % len(self._assist_steps)]
@@ -57,6 +61,7 @@ class MicroSkillRunner:
             current_pose_zyz=current_pose_zyz,
             proposed_pose_zyz=proposed_pose,
             measured_force_n=external_force_n,
+            runtime_tuning=safe_tuning,
         )
         return {
             "subskill_id": engine.spec.subskill_id.value,

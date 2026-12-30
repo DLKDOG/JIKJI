@@ -1,11 +1,22 @@
-"""Single Source of Truth (SSOT) data contracts across all 7 orthogonal modules."""
+"""Single Source of Truth (SSOT) data contracts & Canonical Ontology across all 7 orthogonal modules."""
 from __future__ import annotations
 
 from modules.common.contracts.data_manifest import (
     DataPoolBundleManifest,
     MicroSeedManifest,
     QCMode,
+    RawCaptureSessionManifest,
     parse_micro_seed_manifest,
+    parse_raw_capture_session_manifest,
+)
+from modules.common.contracts.ontology import (
+    ONTOLOGY_YAML_PATH,
+    CanonicalPartSpec,
+    ForbiddenOrDeferredRule,
+    WorkcellOntology,
+    build_cag_static_ontology_card,
+    build_manual_led_lcd_card,
+    load_workcell_ontology,
 )
 from modules.common.contracts.skill_specs import (
     SEVEN_SUBSKILL_SPECS,
@@ -17,12 +28,18 @@ from modules.common.contracts.skill_specs import (
 from modules.common.contracts.tier1_schemas import (
     AdvisoryDecision,
     AdvisoryResponse,
+    AffordanceType,
     CommandMode,
     DispatchPayload,
+    GroundingAndTuningResponse,
+    GroundingMode,
+    PreSkillAssist,
     SceneSafetyStatus,
+    SkillRuntimeTuning,
     TaskQueueItem,
     TonerDecision,
     TonerWeightRecord,
+    VisualGrounding2D,
     classify_toner_remaining,
     estimate_toner_remaining_pct,
 )
@@ -30,21 +47,36 @@ from modules.common.contracts.tier1_schemas import (
 __all__ = [
     "AdvisoryDecision",
     "AdvisoryResponse",
+    "AffordanceType",
+    "CanonicalPartSpec",
     "CommandMode",
     "DataPoolBundleManifest",
     "DispatchPayload",
+    "ForbiddenOrDeferredRule",
+    "GroundingAndTuningResponse",
+    "GroundingMode",
     "MicroSeedManifest",
+    "ONTOLOGY_YAML_PATH",
     "ObservationMode",
+    "PreSkillAssist",
     "QCMode",
+    "RawCaptureSessionManifest",
     "SEVEN_SUBSKILL_SPECS",
     "SceneSafetyStatus",
+    "SkillRuntimeTuning",
     "SubSkillId",
     "SubSkillSpec",
     "TaskQueueItem",
     "TonerDecision",
     "TonerWeightRecord",
+    "VisualGrounding2D",
+    "WorkcellOntology",
+    "build_cag_static_ontology_card",
+    "build_manual_led_lcd_card",
     "classify_toner_remaining",
     "estimate_toner_remaining_pct",
     "get_subskill_spec",
+    "load_workcell_ontology",
     "parse_micro_seed_manifest",
+    "parse_raw_capture_session_manifest",
 ]

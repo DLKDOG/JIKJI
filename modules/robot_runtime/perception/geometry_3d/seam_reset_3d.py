@@ -1,11 +1,11 @@
-"""3D Geometry Engine: Hand-Eye back-projection, `ANCHOR_RESET`, white paper plane fit & 3D occupancy."""
+"""3D Geometry Engine: Hand-Eye back-projection, Level 3 3-Layer Guarded Grounding, `ANCHOR_RESET`, white paper plane fit & 3D occupancy."""
 from __future__ import annotations
 
 from dataclasses import dataclass
 from typing import Sequence
 import numpy as np
 
-from modules.common.contracts.tier1_schemas import SceneSafetyStatus
+from modules.common.contracts.tier1_schemas import AffordanceType, SceneSafetyStatus, VisualGrounding2D
 from modules.common.math3d.seam_delta import compute_seam_delta_6d, compute_z_stack_mm
 
 
@@ -14,6 +14,20 @@ class AnchorResetResult:
     anchor_pose_id: str
     seam_delta_6d: np.ndarray
     z_stack_mm: float
+
+
+@dataclass(frozen=True)
+class Guarded3DGroundingResult:
+    """Result of projecting `[0, 1000]` 2D visual grounding into Base 3D `[x, y, z]` [m] (`ADR-007 Gate 2`)."""
+
+    status: str  # "OK" | "REJECT_OUT_OF_ENVELOPE" | "REJECT_NO_VALID_DEPTH"
+    point_cam_m: np.ndarray | None
+    point_base_m: np.ndarray | None
+    depth_source: str  # "foreground_quantile_30" | "white_paper_svd_plane" | "none"
+    sampled_depth_m: float | None
+    anchor_distance_mm: float | None
+    pixel_uv: tuple[float, float]
+    bbox_xyxy_px: tuple[int, int, int, int]
 
 
 def backproject_pixel_to_camera_m(u_px: float, v_px: float, depth_m: float, k_3x3: np.ndarray) -> np.ndarray:
@@ -44,6 +58,162 @@ def interpolate_white_paper_center_m(
         return centroid
     t = float(np.dot(normal, centroid)) / denom
     return ray * max(0.0, t)
+
+
+def sample_foreground_quantile_depth_m(
+    depth_mm: np.ndarray,
+    u_px: float,
+    v_px: float,
+    *,
+    patch_radius_px: int = 3,
+    quantile: float = 0.30,
+    min_depth_mm: float = 40.0,
+    max_depth_mm: float = 2000.0,
+    min_valid_pixels: int = 3,
+) -> float | None:
+    """Sample `7x7` foreground `30%` quantile depth [m] from `depth_mm` (`uint16`/`float` [mm]) to block edge bleeding."""
+    arr = np.asarray(depth_mm, dtype=np.float64)
+    h, w = arr.shape[:2]
+    ui = int(round(float(u_px)))
+    vi = int(round(float(v_px)))
+    if ui < 0 or ui >= w or vi < 0 or vi >= h:
+        return None
+    r = max(1, int(patch_radius_px))
+    patch = arr[max(0, vi - r) : min(h, vi + r + 1), max(0, ui - r) : min(w, ui + r + 1)]
+    valid = patch[(patch >= min_depth_mm) & (patch <= max_depth_mm) & np.isfinite(patch)]
+    if valid.size < int(min_valid_pixels):
+        return None
+    q = max(0.05, min(0.95, float(quantile)))
+    return float(np.quantile(valid, q)) / 1000.0
+
+
+def _collect_bbox_border_3d_points_cam_m(
+    depth_mm: np.ndarray,
+    bbox_xyxy_px: tuple[int, int, int, int],
+    k_3x3: np.ndarray,
+    *,
+    border_band_px: int = 3,
+    outward_pad_px: int = 2,
+    min_depth_mm: float = 40.0,
+    max_depth_mm: float = 2000.0,
+) -> np.ndarray:
+    """Collect valid 3D camera points along the high-contrast perimeter of `bbox_xyxy_px` for white-paper plane fit."""
+    arr = np.asarray(depth_mm, dtype=np.float64)
+    h, w = arr.shape[:2]
+    x1 = max(0, int(bbox_xyxy_px[0]) - outward_pad_px)
+    y1 = max(0, int(bbox_xyxy_px[1]) - outward_pad_px)
+    x2 = min(w - 1, int(bbox_xyxy_px[2]) + outward_pad_px)
+    y2 = min(h - 1, int(bbox_xyxy_px[3]) + outward_pad_px)
+    if x2 <= x1 or y2 <= y1:
+        return np.empty((0, 3), dtype=np.float64)
+
+    band = max(1, int(border_band_px))
+    mask = np.zeros((h, w), dtype=bool)
+    mask[y1 : min(y2 + 1, y1 + band), x1 : x2 + 1] = True
+    mask[max(y1, y2 - band + 1) : y2 + 1, x1 : x2 + 1] = True
+    mask[y1 : y2 + 1, x1 : min(x2 + 1, x1 + band)] = True
+    mask[y1 : y2 + 1, max(x1, x2 - band + 1) : x2 + 1] = True
+
+    valid_mask = mask & (arr >= min_depth_mm) & (arr <= max_depth_mm) & np.isfinite(arr)
+    ys, xs = np.nonzero(valid_mask)
+    if xs.size == 0:
+        return np.empty((0, 3), dtype=np.float64)
+
+    # Subsample up to 128 perimeter points for fast deterministic SVD
+    step = max(1, int(xs.size // 128))
+    xs_s = xs[::step]
+    ys_s = ys[::step]
+    zs_m = arr[ys_s, xs_s] / 1000.0
+
+    k = np.asarray(k_3x3, dtype=np.float64)
+    fx, fy, cx, cy = float(k[0, 0]), float(k[1, 1]), float(k[0, 2]), float(k[1, 2])
+    pts_x = (xs_s.astype(np.float64) - cx) * zs_m / max(fx, 1e-9)
+    pts_y = (ys_s.astype(np.float64) - cy) * zs_m / max(fy, 1e-9)
+    return np.stack([pts_x, pts_y, zs_m], axis=-1)
+
+
+def project_grounded_2d_to_3d_guarded(
+    grounding_2d: VisualGrounding2D,
+    depth_mm: np.ndarray,
+    k_3x3: np.ndarray,
+    t_base_cam: np.ndarray,
+    *,
+    expected_anchor_xyz_m: Sequence[float] | None = None,
+    anchor_envelope_radius_m: float = 0.030,
+    patch_radius_px: int = 3,
+    foreground_quantile: float = 0.30,
+) -> Guarded3DGroundingResult:
+    """Convert `[0, 1000]` `VisualGrounding2D` into Base 3D `[x, y, z]` [m] with 3-Layer Depth & Envelope Guard (`C01`)."""
+    arr = np.asarray(depth_mm)
+    h, w = arr.shape[:2]
+    bbox_px, (u_px, v_px) = grounding_2d.to_pixel_coords(width=w, height=h)
+    k = np.asarray(k_3x3, dtype=np.float64).reshape(3, 3)
+    t_bc = np.asarray(t_base_cam, dtype=np.float64).reshape(4, 4)
+
+    depth_m = sample_foreground_quantile_depth_m(
+        arr,
+        u_px,
+        v_px,
+        patch_radius_px=patch_radius_px,
+        quantile=foreground_quantile,
+    )
+    point_cam: np.ndarray | None = None
+    depth_source = "none"
+
+    if depth_m is not None:
+        point_cam = backproject_pixel_to_camera_m(u_px, v_px, depth_m, k)
+        depth_source = "foreground_quantile_30"
+    elif grounding_2d.affordance_type == AffordanceType.PINCH_EDGE or (bbox_px[2] > bbox_px[0] and bbox_px[3] > bbox_px[1]):
+        border_pts = _collect_bbox_border_3d_points_cam_m(arr, bbox_px, k)
+        if border_pts.shape[0] >= 3:
+            fx, fy, cx, cy = float(k[0, 0]), float(k[1, 1]), float(k[0, 2]), float(k[1, 2])
+            ray_dir = np.array([(u_px - cx) / max(fx, 1e-9), (v_px - cy) / max(fy, 1e-9), 1.0], dtype=np.float64)
+            cand_cam = interpolate_white_paper_center_m(border_pts, ray_dir)
+            if float(cand_cam[2]) >= 0.040:
+                point_cam = cand_cam
+                depth_m = float(cand_cam[2])
+                depth_source = "white_paper_svd_plane"
+
+    if point_cam is None or depth_m is None:
+        return Guarded3DGroundingResult(
+            status="REJECT_NO_VALID_DEPTH",
+            point_cam_m=None,
+            point_base_m=None,
+            depth_source="none",
+            sampled_depth_m=None,
+            anchor_distance_mm=None,
+            pixel_uv=(u_px, v_px),
+            bbox_xyxy_px=bbox_px,
+        )
+
+    p_base = (t_bc @ np.array([point_cam[0], point_cam[1], point_cam[2], 1.0], dtype=np.float64))[:3]
+    anchor_dist_mm: float | None = None
+    if expected_anchor_xyz_m is not None:
+        anchor_vec = np.asarray(expected_anchor_xyz_m[:3], dtype=np.float64).reshape(3)
+        dist_m = float(np.linalg.norm(p_base - anchor_vec))
+        anchor_dist_mm = round(dist_m * 1000.0, 2)
+        if dist_m > float(anchor_envelope_radius_m):
+            return Guarded3DGroundingResult(
+                status="REJECT_OUT_OF_ENVELOPE",
+                point_cam_m=point_cam,
+                point_base_m=p_base,
+                depth_source=depth_source,
+                sampled_depth_m=round(float(depth_m), 4),
+                anchor_distance_mm=anchor_dist_mm,
+                pixel_uv=(u_px, v_px),
+                bbox_xyxy_px=bbox_px,
+            )
+
+    return Guarded3DGroundingResult(
+        status="OK",
+        point_cam_m=point_cam,
+        point_base_m=p_base,
+        depth_source=depth_source,
+        sampled_depth_m=round(float(depth_m), 4),
+        anchor_distance_mm=anchor_dist_mm,
+        pixel_uv=(u_px, v_px),
+        bbox_xyxy_px=bbox_px,
+    )
 
 
 def execute_anchor_seam_reset(

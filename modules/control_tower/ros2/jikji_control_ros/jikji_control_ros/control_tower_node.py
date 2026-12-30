@@ -1,4 +1,4 @@
-"""Tier-1 Control Tower ROS 2 Single-Window Bridge (`ADR-002 Gates 4-A & 4-B`).
+"""Tier-1 Control Tower ROS 2 Single-Window Bridge (`ADR-002 Gates 4-A & 4-B` + `ADR-007 Level 3`).
 
 Can run either embedded in a background thread inside `MissionControlApp` (recommended single-process mode)
 or standalone via `ros2 run jikji_control_ros control_tower_node`.
@@ -26,6 +26,8 @@ from modules.control_tower.toner_db.repository import TonerWeightRepository  # n
 
 DISPATCH_ACTION_TOPIC = "/jikji/tier1/dispatch_task"
 EXCEPTION_ADVISORY_SRV = "/jikji/tier1/exception_advisory"
+GROUNDING_TUNING_SRV = "/jikji/tier1/ground_and_parameterize"
+READ_SCALE_LCD_SRV = "/jikji/tier1/read_scale_lcd"
 OPERATOR_CONFIRM_SRV = "/jikji/mission_control/operator_confirm"
 STATUS_STREAM_TOPIC = "/jikji/mission_control/status_stream"
 SCALE_READING_TOPIC = "/perception/scale_reading"
@@ -40,10 +42,12 @@ class EmbeddedControlTowerRosBridge:
         vllm_client: VllmHttpClient,
         toner_repo: TonerWeightRepository,
         on_runtime_status: Callable[[dict[str, Any]], None] | None = None,
+        on_grounding_tuning: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self.vllm_client = vllm_client
         self.toner_repo = toner_repo
         self.on_runtime_status = on_runtime_status
+        self.on_grounding_tuning = on_grounding_tuning
         self.node: Any = None
         self._executor: Any = None
         self._thread: threading.Thread | None = None
@@ -63,7 +67,12 @@ class EmbeddedControlTowerRosBridge:
             from rclpy.executors import MultiThreadedExecutor
             from jikji_interfaces.action import DispatchTask
             from jikji_interfaces.msg import MissionStatus, ScaleReading
-            from jikji_interfaces.srv import ExceptionAdvisory, OperatorConfirm
+            from jikji_interfaces.srv import (
+                ExceptionAdvisory,
+                GroundingTuning,
+                OperatorConfirm,
+                ReadScaleLcd,
+            )
         except ImportError:
             return False
 
@@ -109,13 +118,72 @@ class EmbeddedControlTowerRosBridge:
             res.applied_frozen_rule_id = adv.applied_frozen_rule_id
             return res
 
+        def _on_grounding_srv(req: GroundingTuning.Request, res: GroundingTuning.Response) -> GroundingTuning.Response:
+            first_status = SceneSafetyStatus(req.first_line_status or "CLEAR")
+            l3 = self.vllm_client.request_grounding_and_tuning(
+                dispatch_id=req.dispatch_id or "disp_l3",
+                subskill_id=req.subskill_id or "3-D",
+                target_hint=req.target_hint or "",
+                camera_role=req.camera_role or "d405_gripper",
+                retry_attempt=int(req.retry_attempt),
+                failure_context=req.failure_context or "",
+                first_line_status=first_status,
+                roi_image_path=req.roi_image_path or None,
+                image_b64=req.image_b64 or None,
+            )
+            l3_dict = l3.to_dict()
+            if self.on_grounding_tuning is not None:
+                self.on_grounding_tuning(l3_dict)
+
+            res.status = l3.status
+            if l3.grounding_2d is not None:
+                res.target_label = l3.grounding_2d.target_label
+                res.affordance_type = l3.grounding_2d.affordance_type.value
+                res.bbox_norm_1000 = [int(v) for v in l3.grounding_2d.bbox_norm_1000]
+                res.action_point_norm_1000 = [int(v) for v in l3.grounding_2d.action_point_norm_1000]
+                res.confidence = float(l3.grounding_2d.confidence)
+            else:
+                res.target_label = ""
+                res.affordance_type = ""
+                res.bbox_norm_1000 = [0, 0, 0, 0]
+                res.action_point_norm_1000 = [0, 0]
+                res.confidence = 0.0
+
+            res.speed_scale = float(l3.runtime_tuning.speed_scale)
+            res.force_limit_scale = float(l3.runtime_tuning.force_limit_scale)
+            res.entry_offset_mm = [float(v) for v in l3.runtime_tuning.entry_offset_mm]
+            res.pitch_bias_deg = float(l3.runtime_tuning.pitch_bias_deg)
+            res.pre_skill_assist = l3.runtime_tuning.pre_skill_assist.value
+            res.vllm_reasoning_note = l3.vllm_reasoning_note
+            res.applied_frozen_rule_id = l3.applied_frozen_rule_id
+            res.response_json = json.dumps(l3_dict, ensure_ascii=False)
+            return res
+
+        def _on_scale_ocr_srv(req: ReadScaleLcd.Request, res: ReadScaleLcd.Response) -> ReadScaleLcd.Response:
+            vote = self.vllm_client.request_scale_lcd_ocr(
+                dispatch_id=req.dispatch_id or "disp_scale",
+                toner_slot=req.toner_slot or "K",
+                image_paths=list(req.image_paths) if req.image_paths else None,
+                images_b64=list(req.images_b64) if req.images_b64 else None,
+                frame_readings_g=[float(x) for x in req.frame_readings_g] if req.frame_readings_g else None,
+            )
+            res.accepted = bool(vote.get("accepted", False))
+            res.consensus_weight_g = float(vote.get("consensus_weight_g") or 0.0)
+            res.voted_frames_valid = int(vote.get("voted_frames_valid") or 0)
+            res.raw_frame_readings_g = [float(x) for x in (vote.get("raw_frame_readings_g") or [])]
+            res.retry_action = str(vote.get("retry_action") or "MANUAL_OPERATOR_CONFIRM")
+            res.engine_backend = str(vote.get("engine_backend") or "vllm_http")
+            return res
+
         self.node.create_subscription(MissionStatus, STATUS_STREAM_TOPIC, _on_status, 10, callback_group=cbg)
         self.node.create_subscription(ScaleReading, SCALE_READING_TOPIC, _on_scale, 10, callback_group=cbg)
         self.node.create_service(ExceptionAdvisory, EXCEPTION_ADVISORY_SRV, _on_exception_srv, callback_group=cbg)
+        self.node.create_service(GroundingTuning, GROUNDING_TUNING_SRV, _on_grounding_srv, callback_group=cbg)
+        self.node.create_service(ReadScaleLcd, READ_SCALE_LCD_SRV, _on_scale_ocr_srv, callback_group=cbg)
         self._dispatch_ac = ActionClient(self.node, DispatchTask, DISPATCH_ACTION_TOPIC, callback_group=cbg)
         self._confirm_cli = self.node.create_client(OperatorConfirm, OPERATOR_CONFIRM_SRV, callback_group=cbg)
 
-        self._executor = MultiThreadedExecutor(num_threads=2)
+        self._executor = MultiThreadedExecutor(num_threads=4)
         self._executor.add_node(self.node)
         self._started = True
         self._thread = threading.Thread(target=self._executor.spin, daemon=True)

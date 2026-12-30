@@ -1,9 +1,9 @@
-# [ADR 총괄 목차 및 템플릿] JIKJI 아키텍처 의사결정 기록집 (`decisions/`)
+# [ADR 총괄 목차 및 템플릿] JIKJI 아키텍처 의사결정 기록집 (`09_결정기록_및_계약/adr/`)
 
 본 폴더는 설계 토론 및 `/grill-me` 인터뷰를 거쳐 **최종 합의·확정된 기술 의사결정(ADR: Architecture Decision Record)**만 1~2페이지로 정제하여 보관하는 공식 판례집입니다.
 
 * **날것(Raw)의 진행 중 토론 메모**: 로컬 전용 `notes/drafts/`에만 보관 (Git · Google Drive 미연동 — SSOT 노이즈 차단)
-* **확정된 의사결정 요약(ADR)**: 본 폴더(`docs/00_폴더구조_및_코드아키텍처/V1.0/decisions/`)에 박제하여 Git과 Google Drive 양쪽에 동기화 (**특히 "검토했다가 버린 대안과 기각 사유"를 명시하여 팀원이나 새 AI 세션이 이미 폐기된 안을 재제안하는 현상을 원천 방지**)
+* **확정된 의사결정 요약(ADR)**: 본 폴더(`docs/09_결정기록_및_계약/adr/`)에 박제하여 Git과 Google Drive 양쪽에 동기화 (**특히 "검토했다가 버린 대안과 기각 사유"를 명시하여 팀원이나 새 AI 세션이 이미 폐기된 안을 재제안하는 현상을 원천 방지**)
 
 ---
 
@@ -16,6 +16,9 @@
 | [`ADR_003`](./ADR_003_20261228_로봇자동스윕수집_RoboPendant역할분리_및_3D자동투영데이터프로세싱_확정.md) | `2026-12-28` | **확정 (Accepted)** | 듀얼 카메라 장착 `E0509` 자동 `Look-At` 스윕 수집, `robo_pendant` 역할 분리(`link_6`+표준 광학축·동시 카메라·무왜곡 `50Hz` 파일 계약) 및 사후 대표 1장 클릭 ➔ 다각도 `K=3` 3D 자동 투영·`SAM 2`·소형두뇌 텐서 데이터 프로세싱 확정 |
 | [`ADR_004`](./ADR_004_20261228_유선스위치제어망_이중NIC분리_및_카메라직결_연결규약_확정.md) | `2026-12-28` | **확정 (Accepted)** | 중앙 기가비트(PoE+) 유선 스위치 제어 전용망(`E0509`·개발 PC·엣지 PC·`D555`) + 양대 PC Wi-Fi 인터넷 분리(`never-default`·FastDDS 유선 격리) 및 `D405`/`D455f` 본체 독립 USB 3.2 직결 운영 규약 확정 |
 | [`ADR_005`](./ADR_005_20261228_다회차학습체크포인트_외부창고격리_데이터버전계보_및_우승모델승격규약_확정.md) | `2026-12-28` | **확정 (Accepted)** | 다회차 학습 중간 `.pt` 외부 창고(`~/datasets/team6_JIKJI/03_training_runs/` + `artifacts/training_runs` 링크) 물리 격리(`~/IsaacLab/logs` 무오염), 불변 데이터 버전 폴더 + `run_lineage.json` 자동 계보 기록 및 우승 `best.pt` 1개 + `.onnx` 세트 승격(`Drive 08_`) 확정 |
+| [`ADR_006`](./ADR_006_20261228_데이터수집보조웹콘솔_JIKJI내부배치_무모터격리_및_웹K3라벨링검수_확정.md) | `2026-12-28` | **확정 (Accepted)** | 데이터 수집·라벨링 보조 웹 콘솔(`JIKJI Data Collection Console · :8091`)의 `team6_JIKJI`(`modules/data/console/`) 내부 배치, 선언형 `data_collection_plan.yaml` 분리, 무모터 안전 격리(`:8090` 비모터 세션 메타 브리지 + 오프라인 단독 구동) 및 웹 `<canvas>` 3클릭 `K=3` 3D 자동 투영·검수 확정 |
+| [`ADR_007`](./ADR_007_20261230_Level3_vLLM_2D시각어포던스_제어안전파라미터조율_및_이중비전_확정.md) | `2026-12-30` | **확정 (Accepted)** | 로컬 `Qwen3-VL-4B` 권한의 Level 3 격상: 1-Pass `POST /v1/ground_and_parameterize`(`[0,1000]` 2D Grounding + 4축 `Tighten-Only` 제어·안전 파라미터 조율), 3모드 이중 비전(`hybrid / vllm_primary / yolo_only`), `7×7` 전경 Depth·백색용지 SVD 역투영(`±30mm` 포락선 게이트) 및 후퇴 정지 후 능동 재조율 루프 확정 |
+| [`ADR_008`](./ADR_008_20261230_단일표준온톨로지헌법_정식기기명HP179_CAG매뉴얼지식주입_및_YMCK정책_확정.md) | `2026-12-30` | **확정 (Accepted)** | 멀티 에이전트 단일 표준 온톨로지 헌법(`workcell_ontology.yaml` SSOT · 작업 전 확인 및 변경 시 사전 논의 의무), 정식 기기명 **`HP Color Laser MFP 179 series`** 전환, `16개` 조작 ID(`0~15`, `output_bin_paper` 추가) `vLLM enum` 고정, 일상어·주문어 `CAG` 수용, `FORBIDDEN` vs `DEFERRED_TBD` 분리 및 색상 미지정 되묻기 후 **`Y→M→C→K`** 자동 계량 확정 |
 
 ---
 
@@ -27,7 +30,7 @@
 # [ADR-NNN] 의사결정 제목 요약 (YYYY-MM-DD)
 
 * **상태**: 확정 (Accepted) ｜ 대체됨 (Superseded by ADR-XXX)
-* **관련 상위 문서**: [`JIKJI_6주_과제계획서_V1.0.md`](../../../01_PRD/V1.0/JIKJI_6주_과제계획서_V1.0.md) 또는 해당 전략문서 링크
+* **관련 상위 문서**: [`JIKJI_6주_과제계획서_V1.0.md`](../../01_PRD/V1.0/JIKJI_6주_과제계획서_V1.0.md) 또는 해당 전략문서 링크
 * **관련 코드 모듈**: `modules/{common, data, simulation, training, robot_runtime, vllm_service, control_tower}/...`
 
 ## 1. 고민 쟁점 및 배경 (Context & Grill-Me Questions)

@@ -1,6 +1,8 @@
 # Team 6 — JIKJI (`team6_JIKJI` · V1.0)
 
-**Doosan E0509 단완 로봇 + ROBOTIS RH-P12-RN(A) + Intel RealSense 3종(`D405`·`D455f`·`D555`)** 기반 **컬러 레이저 복합기(`color_laser_mfp`) 자율 관리 시스템**의 **7대 직교 모듈(`7-Module Orthogonal Architecture`)** 통합 저장소입니다.
+**Doosan E0509 단완 로봇 + ROBOTIS RH-P12-RN(A) + Intel RealSense 3종(`D405`·`D455f`·`D555`)** 기반 **`HP Color Laser MFP 179 series` (`hp_color_laser_mfp_179`, 상단 `ADF` 탑재형) 자율 관리 시스템**의 **7대 직교 모듈(`7-Module Orthogonal Architecture`)** 통합 저장소입니다.
+
+> **헌법 제1조 (단일 표준 온톨로지 SSOT · `AGENTS.md` · [`ADR-008`](./docs/09_결정기록_및_계약/adr/ADR_008_20261230_단일표준온톨로지헌법_정식기기명HP179_CAG매뉴얼지식주입_및_YMCK정책_확정.md) · [`C02`](./docs/09_결정기록_및_계약/contracts/C02_workcell_canonical_ontology_v1.md))**: 각 모듈별 분업 에이전트는 부품/클래스명, `K=3` 키포인트, 기기 상태, VLM 스키마 작업 전 반드시 `config/workcell_ontology.yaml`을 먼저 확인해야 하며, 기능 추가·변경 시 임의 명명 없이 온톨로지 개정부터 논의·반영해야 합니다.
 
 외부 3대 루트(`~/ros2_ws`, `~/IsaacLab`, `~/IsaacSim`) 원본 코드를 단 1줄도 수정하지 않으며, 평소 개발 시에는 Docker 없이 호스트(`Bare-Metal`)에서 즉시 실행되고 최종 `Jetson AGX Orin 64GB` 이식 시에만 `deploy/orin_docker/`로 코드 수정 `0줄` 컨테이너화됩니다.
 
@@ -75,4 +77,6 @@ bash scripts/run_control_tower.sh --port 8088
 2. [`02_JIKJI_7대모듈_상세폴더_및_내부구조_V1.0.md`](./docs/00_폴더구조_및_코드아키텍처/V1.0/02_JIKJI_7대모듈_상세폴더_및_내부구조_V1.0.md)
 3. [`03_멀티PC_동기화_Git_및_대용량에셋_운영규약_V1.0.md`](./docs/00_폴더구조_및_코드아키텍처/V1.0/03_멀티PC_동기화_Git_및_대용량에셋_운영규약_V1.0.md)
 4. [`04_JIKJI_모듈러아키텍처_집중토론기록_V1.0.md`](./docs/00_폴더구조_및_코드아키텍처/V1.0/04_JIKJI_모듈러아키텍처_집중토론기록_V1.0.md)
-5. [`decisions/00_ADR_목차_및_작성템플릿.md`](./docs/00_폴더구조_및_코드아키텍처/V1.0/decisions/00_ADR_목차_및_작성템플릿.md)
+5. [`05_워크셀_하드웨어_네트워크_및_카메라연결_규약_V1.0.md`](./docs/00_폴더구조_및_코드아키텍처/V1.0/05_워크셀_하드웨어_네트워크_및_카메라연결_규약_V1.0.md)
+6. [`06_팀원PC_x86_64_동일환경구축_및_AI에이전트지시문_V1.0.md`](./docs/00_폴더구조_및_코드아키텍처/V1.0/06_팀원PC_x86_64_동일환경구축_및_AI에이전트지시문_V1.0.md)
+7. [`09_결정기록_및_계약/adr/00_ADR_목차_및_작성템플릿.md`](./docs/09_결정기록_및_계약/adr/00_ADR_목차_및_작성템플릿.md) · [`contracts/C02_workcell_canonical_ontology_v1.md`](./docs/09_결정기록_및_계약/contracts/C02_workcell_canonical_ontology_v1.md)
