@@ -344,3 +344,150 @@ def test_non_motor_robopendant_session_metadata_bridge(tmp_path: Path) -> None:
     finally:
         fake_pendant.shutdown()
         fake_pendant.server_close()
+
+
+def test_plan06_saturday_shot_list_incremental_clean_protects_labeled_and_filters_13_d405_sweeps(tmp_path: Path) -> None:
+    """Verify Plan 06 (20 sessions), 100% protection of existing labeled clips, and 13 `d405` `unlabeled_primary` filter."""
+    data_root = tmp_path / "sat_data"
+    staging = data_root / "00_local_staging"
+    extracted_root = data_root / "02_training_ready" / "01_extracted_vision_frames"
+
+    svc = DataConsoleService(data_root=data_root, pendant_url="http://127.0.0.1:9")
+    index_html = (
+        Path(__file__).resolve().parents[2] / "modules" / "data" / "console" / "frontend" / "index.html"
+    ).read_text(encoding="utf-8")
+    assert '<option value="Plan 06">' in index_html
+
+    # 1. Verify Plan 06 registration: 13 items totaling 20 quota, all camera_scope == "ALL"
+    plan0 = svc.get_plan_and_progress()
+    p06_items = [it for it in plan0["shot_items"] if it["plan"] == "Plan 06"]
+    assert len(p06_items) == 13
+    assert sum(int(it["quota"]) for it in p06_items) == 20
+    assert all(it["camera_scope"] == "ALL" for it in p06_items)
+
+    def _seed_dual_cam_raw_session(
+        sid: str,
+        *,
+        capture_kind: str,
+        zone_id: str,
+        target_name: str,
+        target_state: str,
+        gt_weight_g: float | None = None,
+        with_poses: bool = True,
+    ) -> Path:
+        sdir = staging / sid
+        cam_info = {
+            "width": 64,
+            "height": 48,
+            "K": [60.0, 0.0, 32.0, 0.0, 60.0, 24.0, 0.0, 0.0, 1.0],
+            "T_link6_cam_optical": np.eye(4).tolist(),
+        }
+        for cid in ("d405", "d455f"):
+            cdir = sdir / "cameras" / cid
+            (cdir / "rgb").mkdir(parents=True, exist_ok=True)
+            (cdir / "depth_mm").mkdir(parents=True, exist_ok=True)
+            (cdir / "camera_info.json").write_text(json.dumps(cam_info), encoding="utf-8")
+            for k in range(2):
+                stem = f"frame_{k:04d}"
+                write_rgb8_png(cdir / "rgb" / f"{stem}.png", _make_textured_rgb(48, 64, shift=k * 7))
+                write_depth16_png(cdir / "depth_mm" / f"{stem}.png", np.full((48, 64), 320, dtype=np.uint16))
+        if with_poses:
+            pose_lines = []
+            for k in range(2):
+                t_l6 = np.eye(4, dtype=np.float64)
+                t_l6[0, 3] = 0.03 * k
+                pose_lines.append(json.dumps({"frame_id": f"frame_{k:04d}", "T_base_link6": t_l6.tolist()}))
+            (sdir / "poses.jsonl").write_text("\n".join(pose_lines) + "\n", encoding="utf-8")
+        meta_doc: dict[str, Any] = {
+            "session_id": sid,
+            "capture_kind": capture_kind,
+            "zone_id": zone_id,
+            "target_name": target_name,
+            "target_state": target_state,
+            "active_cameras": ["d405", "d455f"],
+            "optical_lock_applied": True,
+        }
+        if gt_weight_g is not None:
+            meta_doc["gt_weight_g"] = gt_weight_g
+        (sdir / "session_meta.json").write_text(json.dumps(meta_doc), encoding="utf-8")
+        return sdir
+
+    # 2. Seed an existing stratified (`val`) & K=3-labeled Plan 02 baseline session (`input_tray_handle`)
+    base_sid = "20261229_080000_vision_sweep_input_tray_handle"
+    _seed_dual_cam_raw_session(
+        base_sid,
+        capture_kind="vision_sweep",
+        zone_id="Zone_H",
+        target_name="input_tray_handle",
+        target_state="empty_floor_front",
+    )
+    sentinel_label = "13 0.500000 0.500000 0.300000 0.250000 0.500000 0.500000 2 0.400000 0.500000 2 0.600000 0.500000 2\n"
+    for cid in ("d405", "d455f"):
+        ec = extracted_root / "val" / f"{base_sid}_{cid}"
+        (ec / "rgb").mkdir(parents=True, exist_ok=True)
+        (ec / "labels").mkdir(parents=True, exist_ok=True)
+        write_rgb8_png(ec / "rgb" / "frame_0000.png", _make_textured_rgb(48, 64))
+        (ec / "poses.jsonl").write_text(json.dumps({"frame_id": "frame_0000", "T_base_link6": np.eye(4).tolist()}) + "\n", encoding="utf-8")
+        (ec / "camera_info.json").write_text(json.dumps({"width": 64, "height": 48, "K": [60, 0, 32, 0, 60, 24, 0, 0, 1]}), encoding="utf-8")
+        (ec / "session_meta.json").write_text(
+            json.dumps({"session_id": base_sid, "target_name": "input_tray_handle", "target_state": "empty_floor_front", "camera_id": cid}),
+            encoding="utf-8",
+        )
+        (ec / "labels" / "frame_0000.txt").write_text(sentinel_label, encoding="utf-8")
+        (ec / "landmarks_3d.json").write_text(json.dumps({"class_id": 13, "class_name": "input_tray_handle"}), encoding="utf-8")
+
+    # Confirm baseline `input_tray_handle` does NOT falsely mark Plan 06 items as collected, and Tab 3 default filter is 0
+    plan_before_sat = svc.get_plan_and_progress()
+    assert all(it["collected"] == 0 for it in plan_before_sat["shot_items"] if it["plan"] == "Plan 06")
+    assert len(svc.list_unlabeled_primary_clips()) == 0
+
+    # 3. Simulate recording all 20 Saturday Plan 06 sessions (13 vision_sweep + 4 exception_scene + 3 scale_lcd_burst)
+    burst_weights = [426.3, 461.5, 68.4]
+    b_idx = 0
+    for it in p06_items:
+        for q_i in range(int(it["quota"])):
+            ck = str(it["capture_kind"])
+            tname = str(it["target_name"])
+            tstate = str(it["target_state"])
+            sid = f"20260103_10{b_idx:02d}{q_i:02d}_{ck}_{tname}_{it['id'].lower()}"
+            b_idx += 1
+            gt = burst_weights[q_i % len(burst_weights)] if ck == "scale_lcd_burst" else None
+            _seed_dual_cam_raw_session(
+                sid,
+                capture_kind=ck,
+                zone_id=str(it["zone_id"]),
+                target_name=tname,
+                target_state=tstate,
+                gt_weight_g=gt,
+                with_poses=(ck != "scale_lcd_burst"),
+            )
+
+    plan_after_sat = svc.get_plan_and_progress()
+    p06_after = [it for it in plan_after_sat["shot_items"] if it["plan"] == "Plan 06"]
+    assert all(it["completed"] is True and it["collected"] == it["quota"] for it in p06_after)
+
+    # 4. Run incremental `clean_vision` (both batch and direct call on labeled baseline)
+    direct_protect = svc.run_processor_job({"job": "clean_vision", "session_id": base_sid})
+    assert direct_protect["skipped_existing_count"] == 1
+    assert direct_protect["results"][0]["skip_reason"] == "existing_labels_protected"
+
+    batch_clean = svc.run_processor_job({"job": "clean_vision"})
+    assert batch_clean["ok"] is True
+    assert batch_clean["skipped_existing_count"] == 1
+    assert batch_clean["newly_extracted_count"] == 17  # 13 vision_sweep + 4 multi-angle exception_scene
+
+    # Baseline labeled clip in `val/` MUST remain 100% intact with zero duplicate in `train/` or `test/`
+    assert (extracted_root / "val" / f"{base_sid}_d405" / "labels" / "frame_0000.txt").read_text(encoding="utf-8") == sentinel_label
+    assert not (extracted_root / "train" / f"{base_sid}_d405").exists()
+    assert not (extracted_root / "test" / f"{base_sid}_d405").exists()
+
+    # Explicit `_val` / `_val2` Plan 06 rare targets MUST land directly in `val/`
+    val_dir_names = {p.name for p in (extracted_root / "val").iterdir() if p.is_dir()}
+    assert any("p06_cover_grip_val_d405" in n for n in val_dir_names)
+    assert any("p06_lower_slot_val_d405" in n for n in val_dir_names)
+    assert any("p06_toner_bay_4slots_d405" in n for n in val_dir_names)
+
+    # 5. Tab 3 default filter (`unlabeled_primary`) MUST show ONLY the 13 new `d405` `vision_sweep` clips!
+    unlabeled_primary = svc.list_unlabeled_primary_clips()
+    assert len(unlabeled_primary) == 13
+    assert all(c["camera_id"] == "d405" and c["labeled_count"] == 0 and not c["is_exception_scene"] for c in unlabeled_primary)

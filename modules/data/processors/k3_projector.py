@@ -11,7 +11,37 @@ from pathlib import Path
 from typing import Any, Sequence
 import numpy as np
 
-from modules.common.io_png import read_depth16_png, read_rgb8_png, write_rgb8_png
+from modules.common.io_png import read_depth16_png as _pure_read_depth16, read_rgb8_png as _pure_read_rgb8, write_rgb8_png as _pure_write_rgb8
+
+try:
+    import cv2 as _cv2  # type: ignore[import-not-found]
+except Exception:  # noqa: BLE001
+    _cv2 = None
+
+
+def read_rgb8_png(path: Path) -> np.ndarray:
+    if _cv2 is not None:
+        bgr = _cv2.imread(str(path), _cv2.IMREAD_COLOR)
+        if bgr is not None:
+            return np.ascontiguousarray(bgr[..., ::-1])
+    return _pure_read_rgb8(path)
+
+
+def read_depth16_png(path: Path) -> np.ndarray:
+    if _cv2 is not None:
+        arr = _cv2.imread(str(path), _cv2.IMREAD_UNCHANGED)
+        if arr is not None:
+            return (arr[..., 0] if arr.ndim == 3 else arr).astype(np.uint16)
+    return _pure_read_depth16(path)
+
+
+def write_rgb8_png(path: Path, rgb_u8: np.ndarray) -> Path:
+    if _cv2 is not None:
+        out_p = Path(path)
+        out_p.parent.mkdir(parents=True, exist_ok=True)
+        if _cv2.imwrite(str(out_p), np.ascontiguousarray(rgb_u8[..., ::-1])):
+            return out_p
+    return _pure_write_rgb8(path, rgb_u8)
 from modules.common.math3d import (
     PinholeIntrinsics,
     compose_camera_optical_se3_in_base,
@@ -250,19 +280,44 @@ def _draw_preview_rgb(
     return canvas
 
 
-def project_k3_clip_interactive(
+def find_twin_camera_clip_dir(clip_dir: Path) -> Path | None:
+    """Resolve the simultaneous twin camera clip (`<session_id>_d405 <-> <session_id>_d455f`) in the same split (`ADR-009` Q11)."""
+    p = Path(clip_dir).resolve()
+    if p.name.endswith("_d405"):
+        cand = p.parent / f"{p.name[:-5]}_d455f"
+        return cand if cand.is_dir() else None
+    if p.name.endswith("_d455f"):
+        cand = p.parent / f"{p.name[:-6]}_d405"
+        return cand if cand.is_dir() else None
+    return None
+
+
+def _upsert_yolo_class_line(label_fp: Path, class_id: int, line_str: str, *, append_instance: bool) -> None:
+    """Write or merge a 14-column YOLO-Pose line (`append_instance=True` preserves other classes in composite scenes)."""
+    if not append_instance or not label_fp.is_file():
+        label_fp.write_text(line_str + "\n", encoding="utf-8")
+        return
+    existing = [ln.strip() for ln in label_fp.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    prefix = f"{int(class_id)} "
+    kept = [ln for ln in existing if not ln.startswith(prefix)]
+    kept.append(line_str)
+    label_fp.write_text("\n".join(kept) + "\n", encoding="utf-8")
+
+
+def propagate_k3_landmarks_to_clip(
     clip_dir: Path,
     *,
     class_id: int,
     class_name: str,
-    clicked_k3_uv_px: Sequence[Sequence[float]],
-    ref_frame_stem: str | None = None,
+    landmarks_base_m: Sequence[Sequence[float]],
+    ref_frame_stem: str = "propagated_3d",
+    clicked_k3_uv_px: Sequence[Sequence[float]] | None = None,
+    append_instance: bool = False,
     occlusion_margin_m: float = 0.015,
 ) -> dict[str, Any]:
-    """Deproject 3 clicked pixels on `ref_frame_stem` and project across all frames with Z-buffer occlusion & previews."""
+    """Project canonical Base 3D `K=3` landmarks (`3x3` [m]) across a clip (`D405`, twin `D455f`, or stationary session)."""
     clip_dir = Path(clip_dir).resolve()
-    if len(clicked_k3_uv_px) != 3:
-        raise ValueError(f"Expected exactly 3 clicked keypoints, got {len(clicked_k3_uv_px)}")
+    pts_base = np.asarray(landmarks_base_m, dtype=np.float64).reshape(3, 3)
 
     cam_info = json.loads((clip_dir / "camera_info.json").read_text(encoding="utf-8"))
     intr = PinholeIntrinsics.from_dict(cam_info)
@@ -278,43 +333,42 @@ def project_k3_clip_interactive(
     if not rgb_files:
         raise FileNotFoundError(f"No RGB PNG frames found in {clip_dir / 'rgb'}")
 
-    ref_stem = ref_frame_stem or rgb_files[0].stem
-    if ref_stem not in pose_by_stem:
-        raise KeyError(f"Reference frame '{ref_stem}' has no entry in poses.jsonl")
-
-    ref_depth_fp = clip_dir / "depth_mm" / f"{ref_stem}.png"
-    if not ref_depth_fp.is_file():
-        raise FileNotFoundError(f"Missing 16-bit depth PNG for reference frame: {ref_depth_fp}")
-    ref_depth = read_depth16_png(ref_depth_fp)
-    t_base_cam_ref = compose_camera_optical_se3_in_base(pose_by_stem[ref_stem], t_link6_cam)
-
-    pts_base_list: list[np.ndarray] = []
-    for u_px, v_px in clicked_k3_uv_px:
-        z_m = sample_valid_depth_m(ref_depth, float(u_px), float(v_px), patch_radius_px=4)
-        if z_m is None:
-            raise ValueError(f"Invalid depth (0 mm) around clicked pixel ({u_px:.1f}, {v_px:.1f}) on {ref_stem}")
-        pts_base_list.append(deproject_pixel_to_base_m(float(u_px), float(v_px), z_m, intr, t_base_cam_ref))
-    pts_base = np.stack(pts_base_list, axis=0)
-
-    (clip_dir / "landmarks_3d.json").write_text(
-        json.dumps(
+    lm_path = clip_dir / "landmarks_3d.json"
+    instances: list[dict[str, Any]] = []
+    if append_instance and lm_path.is_file():
+        prev_doc = json.loads(lm_path.read_text(encoding="utf-8"))
+        prev_insts = prev_doc.get("instances") or [
             {
-                "class_id": int(class_id),
-                "class_name": class_name,
-                "ref_frame_stem": ref_stem,
-                "clicked_k3_uv_px": [[round(float(p[0]), 2), round(float(p[1]), 2)] for p in clicked_k3_uv_px],
-                "landmarks_base_m": pts_base.round(6).tolist(),
-            },
-            indent=2,
-            ensure_ascii=False,
-        ),
-        encoding="utf-8",
-    )
+                "class_id": prev_doc["class_id"],
+                "class_name": prev_doc["class_name"],
+                "landmarks_base_m": prev_doc["landmarks_base_m"],
+            }
+        ]
+        instances = [inst for inst in prev_insts if int(inst["class_id"]) != int(class_id)]
+
+    curr_entry: dict[str, Any] = {
+        "class_id": int(class_id),
+        "class_name": class_name,
+        "ref_frame_stem": ref_frame_stem,
+        "landmarks_base_m": pts_base.round(6).tolist(),
+    }
+    if clicked_k3_uv_px is not None:
+        curr_entry["clicked_k3_uv_px"] = [[round(float(p[0]), 2), round(float(p[1]), 2)] for p in clicked_k3_uv_px]
+    instances.append(curr_entry)
+
+    lm_doc_out = {
+        **curr_entry,
+        "instances": instances,
+    }
+    lm_path.write_text(json.dumps(lm_doc_out, indent=2, ensure_ascii=False), encoding="utf-8")
 
     labels_dir = clip_dir / "labels"
     preview_dir = clip_dir / "preview"
     labels_dir.mkdir(parents=True, exist_ok=True)
     preview_dir.mkdir(parents=True, exist_ok=True)
+    if not append_instance:
+        for old_lbl in labels_dir.glob("*.txt"):
+            old_lbl.unlink()
 
     labeled = occluded_instances = 0
     preview_files: list[str] = []
@@ -355,10 +409,11 @@ def project_k3_clip_interactive(
             for (u, v, vis, _) in proj
         ]
         line_str = _format_yolo_pose_14col(class_id, bbox, kps_xyv, (intr.width, intr.height))
-        (labels_dir / f"{stem}.txt").write_text(line_str + "\n", encoding="utf-8")
+        _upsert_yolo_class_line(labels_dir / f"{stem}.txt", class_id, line_str, append_instance=append_instance)
 
         prev_name = f"{stem}_preview.png"
-        write_rgb8_png(preview_dir / prev_name, _draw_preview_rgb(rgb, bbox, proj))
+        base_canvas = read_rgb8_png(preview_dir / prev_name) if (append_instance and (preview_dir / prev_name).is_file()) else rgb
+        write_rgb8_png(preview_dir / prev_name, _draw_preview_rgb(base_canvas, bbox, proj))
         preview_files.append(prev_name)
         labeled += 1
 
@@ -367,9 +422,90 @@ def project_k3_clip_interactive(
         "clip_dir": str(clip_dir),
         "class_id": int(class_id),
         "class_name": class_name,
-        "ref_frame_stem": ref_stem,
+        "ref_frame_stem": ref_frame_stem,
         "landmarks_base_m": pts_base.round(6).tolist(),
+        "instance_count_in_clip": len(instances),
         "labeled_frames": labeled,
         "occluded_keypoint_instances": occluded_instances,
         "preview_files": preview_files,
     }
+
+
+def project_k3_clip_interactive(
+    clip_dir: Path,
+    *,
+    class_id: int,
+    class_name: str,
+    clicked_k3_uv_px: Sequence[Sequence[float]],
+    ref_frame_stem: str | None = None,
+    occlusion_margin_m: float = 0.015,
+    append_instance: bool = False,
+    auto_propagate_twin: bool = True,
+) -> dict[str, Any]:
+    """Deproject 3 clicked pixels on `ref_frame_stem`, label the clip, and optionally propagate 3D points to its twin camera clip."""
+    clip_dir = Path(clip_dir).resolve()
+    if len(clicked_k3_uv_px) != 3:
+        raise ValueError(f"Expected exactly 3 clicked keypoints, got {len(clicked_k3_uv_px)}")
+
+    cam_info = json.loads((clip_dir / "camera_info.json").read_text(encoding="utf-8"))
+    intr = PinholeIntrinsics.from_dict(cam_info)
+    t_link6_cam = _extract_extrinsic_se3(cam_info)
+
+    pose_by_stem: dict[str, np.ndarray] = {}
+    for line in (clip_dir / "poses.jsonl").read_text(encoding="utf-8").splitlines():
+        if line.strip():
+            obj = json.loads(line)
+            pose_by_stem[Path(str(obj["frame_id"])).stem] = _extract_link6_se3(obj)
+
+    rgb_files = sorted((clip_dir / "rgb").glob("*.png"))
+    if not rgb_files:
+        raise FileNotFoundError(f"No RGB PNG frames found in {clip_dir / 'rgb'}")
+
+    ref_stem = ref_frame_stem or rgb_files[0].stem
+    if ref_stem not in pose_by_stem:
+        raise KeyError(f"Reference frame '{ref_stem}' has no entry in poses.jsonl")
+
+    ref_depth_fp = clip_dir / "depth_mm" / f"{ref_stem}.png"
+    if not ref_depth_fp.is_file():
+        raise FileNotFoundError(f"Missing 16-bit depth PNG for reference frame: {ref_depth_fp}")
+    ref_depth = read_depth16_png(ref_depth_fp)
+    t_base_cam_ref = compose_camera_optical_se3_in_base(pose_by_stem[ref_stem], t_link6_cam)
+
+    pts_base_list: list[np.ndarray] = []
+    for u_px, v_px in clicked_k3_uv_px:
+        z_m = sample_valid_depth_m(ref_depth, float(u_px), float(v_px), patch_radius_px=4)
+        if z_m is None:
+            raise ValueError(f"Invalid depth (0 mm) around clicked pixel ({u_px:.1f}, {v_px:.1f}) on {ref_stem}")
+        pts_base_list.append(deproject_pixel_to_base_m(float(u_px), float(v_px), z_m, intr, t_base_cam_ref))
+    pts_base = np.stack(pts_base_list, axis=0)
+
+    primary_res = propagate_k3_landmarks_to_clip(
+        clip_dir,
+        class_id=class_id,
+        class_name=class_name,
+        landmarks_base_m=pts_base,
+        ref_frame_stem=ref_stem,
+        clicked_k3_uv_px=clicked_k3_uv_px,
+        append_instance=append_instance,
+        occlusion_margin_m=occlusion_margin_m,
+    )
+
+    twin_summary: dict[str, Any] | None = None
+    if auto_propagate_twin:
+        twin_dir = find_twin_camera_clip_dir(clip_dir)
+        if twin_dir is not None and (twin_dir / "camera_info.json").is_file() and (twin_dir / "poses.jsonl").is_file():
+            try:
+                twin_summary = propagate_k3_landmarks_to_clip(
+                    twin_dir,
+                    class_id=class_id,
+                    class_name=class_name,
+                    landmarks_base_m=pts_base,
+                    ref_frame_stem=f"twin_from_{clip_dir.name}_{ref_stem}",
+                    append_instance=append_instance,
+                    occlusion_margin_m=occlusion_margin_m,
+                )
+            except (FileNotFoundError, KeyError, ValueError) as exc:
+                twin_summary = {"ok": False, "twin_clip_dir": str(twin_dir), "error": str(exc)}
+
+    primary_res["twin_propagation"] = twin_summary
+    return primary_res

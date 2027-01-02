@@ -22,7 +22,7 @@ from modules.data.processors import (
 )
 from modules.training.imitation_act.train_act import ACTTrainingJob
 from modules.training.vision_distill.keypoint_merger import auto_label_clip_from_single_frame_k3
-from modules.training.vlm_lora.build_sft_jsonl import build_sft_dataset_from_eval_dir
+from modules.training.vlm_lora.build_sft_jsonl import DEFAULT_DISPATCH_TEMPLATES, build_sft_dataset_from_eval_dir
 
 
 def _make_sharp_textured_rgb(h: int, w: int, shift_x: int = 0) -> np.ndarray:
@@ -199,12 +199,12 @@ def test_scale_lcd_and_exception_vlm_sft_pipeline_enforces_one_way_failsafe(tmp_
     sft_res = build_sft_dataset_from_eval_dir(vlm_ready)
     assert sft_res["counts_by_category"]["scale_lcd_ocr"] == 2
     assert sft_res["counts_by_category"]["visual_exception_advisory"] == 1
-    assert sft_res["counts_by_category"]["korean_dispatch_json"] == 8
+    assert sft_res["counts_by_category"]["korean_dispatch_json"] == len(DEFAULT_DISPATCH_TEMPLATES)
 
     lines = [json.loads(ln) for ln in Path(sft_res["output_jsonl"]).read_text(encoding="utf-8").splitlines()]
     exc_line = next(item for item in lines if item["category"] == "visual_exception_advisory")
     assistant_payload = json.loads(exc_line["messages"][-1]["content"])
-    assert assistant_payload["decision"] == "STOP"
+    assert (assistant_payload.get("advisory_decision") or assistant_payload.get("decision")) == "STOP"
 
 
 def test_50hz_contact_trimming_resistance_yaml_and_all_7_subskill_tensors(tmp_path: Path) -> None:

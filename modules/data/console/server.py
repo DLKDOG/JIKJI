@@ -51,12 +51,13 @@ def make_data_console_handler(service: DataConsoleService) -> type[BaseHTTPReque
                 return
 
             if route == "/api/bootstrap":
+                # Fast <50ms bootstrap: return full staging metadata immediately without blocking on 84x PNG decodes!
                 self._send_json(
                     200,
                     {
                         "plan": service.get_plan_and_progress(),
-                        "pendant": service.query_pendant_status(),
-                        "staging": service.list_staging_sessions(),
+                        "pendant": service.query_pendant_status(timeout_sec=0.25),
+                        "staging": service.list_staging_sessions(fast_meta_only=True),
                         "clips": service.list_extracted_clips(),
                         "health": service.get_dataset_health(),
                     },

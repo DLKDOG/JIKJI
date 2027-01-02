@@ -13,6 +13,19 @@ constitutional_governance:
   allow_module_local_ad_hoc_labels: false
   amendment_requires_user_discussion: true
 
+k3_constitution:
+  adr_ref: "ADR-009"
+  kpt_shape: [3, 3]
+  fliplr: 0.0
+  flipud: 0.0
+  flip_idx: []
+  coord_space: "raw_unrotated_1280x720"
+  handedness_rule: "physical_part_frontal_left_kp1_right_kp2"
+  motion_decoupling_rule: "part_intrinsic_frame_pre_contact_latch_only"
+  allowed_geometry_modes:
+    - "origin_and_lr_axis"
+    - "platter_and_lcd_roi"
+
 target_device:
   canonical_id: "hp_color_laser_mfp_179"
   display_name: "HP Color Laser MFP 179 series"
@@ -165,14 +178,15 @@ task_intent_synonyms:
 canonical_parts:
   - class_id: 0
     canonical_id: "toner_cartridge_K"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "center_handle"
-    subskill_ids: ["3-B"]
+    subskill_ids: ["3-B1", "3-B2", "3-B"]
     toner_slot: "K"
     manual_name_en: "Black Toner Cartridge (HP 119A/117A W2090A/W2070A)"
     manual_name_ko: "블랙 토너 카트리지"
-    kp0: "좌·우 손잡이 사이 본체 중앙 파지 지점 (CoM · 2단계 재파지)"
-    kp1: "좌측 돌출 손잡이 파지 중앙 (기어 없는 쪽 · 1단계 인출)"
-    kp2: "우측 돌출 손잡이 파지 중앙 (흰 기어·격자 레버 쪽 · 1단계 인출)"
+    kp0: "좌·우 돌출 손잡이 탭 사이 카트리지 본체 상단 정중앙 (부품 CoM 기하 원점)"
+    kp1: "실물 정면 좌측 돌출 손잡이 탭 중앙 (기어 없는 쪽 끝점)"
+    kp2: "실물 정면 우측 돌출 손잡이 탭 중앙 (흰 기어·격자 레버 쪽 끝점)"
     nominal_bbox_1000: [310, 300, 690, 680]
     nominal_point_1000: [500, 490]
     visual_grounding_cue_en: "dark rectangular black toner cartridge body and protruding side handles inside open front toner bay"
@@ -180,14 +194,15 @@ canonical_parts:
 
   - class_id: 1
     canonical_id: "toner_cartridge_C"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "center_handle"
-    subskill_ids: ["3-B"]
+    subskill_ids: ["3-B1", "3-B2", "3-B"]
     toner_slot: "C"
     manual_name_en: "Cyan Toner Cartridge (HP 119A/117A W2091A/W2071A)"
     manual_name_ko: "시안 토너 카트리지"
-    kp0: "좌·우 손잡이 사이 본체 중앙 파지 지점 (CoM · 2단계 재파지)"
-    kp1: "좌측 돌출 손잡이 파지 중앙 (기어 없는 쪽 · 1단계 인출)"
-    kp2: "우측 돌출 손잡이 파지 중앙 (흰 기어·격자 레버 쪽 · 1단계 인출)"
+    kp0: "좌·우 돌출 손잡이 탭 사이 카트리지 본체 상단 정중앙 (부품 CoM 기하 원점)"
+    kp1: "실물 정면 좌측 돌출 손잡이 탭 중앙 (기어 없는 쪽 끝점)"
+    kp2: "실물 정면 우측 돌출 손잡이 탭 중앙 (흰 기어·격자 레버 쪽 끝점)"
     nominal_bbox_1000: [310, 300, 690, 680]
     nominal_point_1000: [500, 490]
     visual_grounding_cue_en: "dark rectangular cyan toner cartridge body and protruding side handles inside open front toner bay"
@@ -195,14 +210,15 @@ canonical_parts:
 
   - class_id: 2
     canonical_id: "toner_cartridge_M"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "center_handle"
-    subskill_ids: ["3-B"]
+    subskill_ids: ["3-B1", "3-B2", "3-B"]
     toner_slot: "M"
     manual_name_en: "Magenta Toner Cartridge (HP 119A/117A W2093A/W2073A)"
     manual_name_ko: "마젠타 토너 카트리지"
-    kp0: "좌·우 손잡이 사이 본체 중앙 파지 지점 (CoM · 2단계 재파지)"
-    kp1: "좌측 돌출 손잡이 파지 중앙 (기어 없는 쪽 · 1단계 인출)"
-    kp2: "우측 돌출 손잡이 파지 중앙 (흰 기어·격자 레버 쪽 · 1단계 인출)"
+    kp0: "좌·우 돌출 손잡이 탭 사이 카트리지 본체 상단 정중앙 (부품 CoM 기하 원점)"
+    kp1: "실물 정면 좌측 돌출 손잡이 탭 중앙 (기어 없는 쪽 끝점)"
+    kp2: "실물 정면 우측 돌출 손잡이 탭 중앙 (흰 기어·격자 레버 쪽 끝점)"
     nominal_bbox_1000: [310, 300, 690, 680]
     nominal_point_1000: [500, 490]
     visual_grounding_cue_en: "dark rectangular magenta toner cartridge body and protruding side handles inside open front toner bay"
@@ -210,14 +226,15 @@ canonical_parts:
 
   - class_id: 3
     canonical_id: "toner_cartridge_Y"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "center_handle"
-    subskill_ids: ["3-B"]
+    subskill_ids: ["3-B1", "3-B2", "3-B"]
     toner_slot: "Y"
     manual_name_en: "Yellow Toner Cartridge (HP 119A/117A W2092A/W2072A)"
     manual_name_ko: "옐로 토너 카트리지"
-    kp0: "좌·우 손잡이 사이 본체 중앙 파지 지점 (CoM · 2단계 재파지)"
-    kp1: "좌측 돌출 손잡이 파지 중앙 (기어 없는 쪽 · 1단계 인출)"
-    kp2: "우측 돌출 손잡이 파지 중앙 (흰 기어·격자 레버 쪽 · 1단계 인출)"
+    kp0: "좌·우 돌출 손잡이 탭 사이 카트리지 본체 상단 정중앙 (부품 CoM 기하 원점)"
+    kp1: "실물 정면 좌측 돌출 손잡이 탭 중앙 (기어 없는 쪽 끝점)"
+    kp2: "실물 정면 우측 돌출 손잡이 탭 중앙 (흰 기어·격자 레버 쪽 끝점)"
     nominal_bbox_1000: [310, 300, 690, 680]
     nominal_point_1000: [500, 490]
     visual_grounding_cue_en: "dark rectangular yellow toner cartridge body and protruding side handles inside open front toner bay"
@@ -225,14 +242,15 @@ canonical_parts:
 
   - class_id: 4
     canonical_id: "toner_slot_K"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "center_handle"
-    subskill_ids: ["3-D"]
+    subskill_ids: ["3-D1", "3-D2", "3-D"]
     toner_slot: "K"
     manual_name_en: "Black Toner Bay Guide Slot"
     manual_name_ko: "블랙 토너 빈 슬롯"
     kp0: "블랙 빈 슬롯 입구 하단 립(턱) 정중앙"
-    kp1: "블랙 슬롯 왼쪽 가이드 레일 입구 끝점"
-    kp2: "블랙 슬롯 오른쪽 가이드 레일 입구 끝점"
+    kp1: "실물 정면 블랙 슬롯 좌측 가이드 레일 입구 끝점"
+    kp2: "실물 정면 블랙 슬롯 우측 가이드 레일 입구 끝점"
     nominal_bbox_1000: [310, 290, 690, 700]
     nominal_point_1000: [500, 495]
     visual_grounding_cue_en: "horizontal black toner bay guide slot opening inside open front printer bay"
@@ -240,14 +258,15 @@ canonical_parts:
 
   - class_id: 5
     canonical_id: "toner_slot_C"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "center_handle"
-    subskill_ids: ["3-D"]
+    subskill_ids: ["3-D1", "3-D2", "3-D"]
     toner_slot: "C"
     manual_name_en: "Cyan Toner Bay Guide Slot"
     manual_name_ko: "시안 토너 빈 슬롯"
     kp0: "시안 빈 슬롯 입구 하단 립(턱) 정중앙"
-    kp1: "시안 슬롯 왼쪽 가이드 레일 입구 끝점"
-    kp2: "시안 슬롯 오른쪽 가이드 레일 입구 끝점"
+    kp1: "실물 정면 시안 슬롯 좌측 가이드 레일 입구 끝점"
+    kp2: "실물 정면 시안 슬롯 우측 가이드 레일 입구 끝점"
     nominal_bbox_1000: [310, 290, 690, 700]
     nominal_point_1000: [500, 495]
     visual_grounding_cue_en: "horizontal cyan toner bay guide slot opening inside open front printer bay"
@@ -255,14 +274,15 @@ canonical_parts:
 
   - class_id: 6
     canonical_id: "toner_slot_M"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "center_handle"
-    subskill_ids: ["3-D"]
+    subskill_ids: ["3-D1", "3-D2", "3-D"]
     toner_slot: "M"
     manual_name_en: "Magenta Toner Bay Guide Slot"
     manual_name_ko: "마젠타 토너 빈 슬롯"
     kp0: "마젠타 빈 슬롯 입구 하단 립(턱) 정중앙"
-    kp1: "마젠타 슬롯 왼쪽 가이드 레일 입구 끝점"
-    kp2: "마젠타 슬롯 오른쪽 가이드 레일 입구 끝점"
+    kp1: "실물 정면 마젠타 슬롯 좌측 가이드 레일 입구 끝점"
+    kp2: "실물 정면 마젠타 슬롯 우측 가이드 레일 입구 끝점"
     nominal_bbox_1000: [310, 290, 690, 700]
     nominal_point_1000: [500, 495]
     visual_grounding_cue_en: "horizontal magenta toner bay guide slot opening inside open front printer bay"
@@ -270,14 +290,15 @@ canonical_parts:
 
   - class_id: 7
     canonical_id: "toner_slot_Y"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "center_handle"
-    subskill_ids: ["3-D"]
+    subskill_ids: ["3-D1", "3-D2", "3-D"]
     toner_slot: "Y"
     manual_name_en: "Yellow Toner Bay Guide Slot"
     manual_name_ko: "옐로 토너 빈 슬롯"
     kp0: "옐로 빈 슬롯 입구 하단 립(턱) 정중앙"
-    kp1: "옐로 슬롯 왼쪽 가이드 레일 입구 끝점"
-    kp2: "옐로 슬롯 오른쪽 가이드 레일 입구 끝점"
+    kp1: "실물 정면 옐로 슬롯 좌측 가이드 레일 입구 끝점"
+    kp2: "실물 정면 옐로 슬롯 우측 가이드 레일 입구 끝점"
     nominal_bbox_1000: [310, 290, 690, 700]
     nominal_point_1000: [500, 495]
     visual_grounding_cue_en: "horizontal yellow toner bay guide slot opening inside open front printer bay"
@@ -285,14 +306,15 @@ canonical_parts:
 
   - class_id: 8
     canonical_id: "digital_scale_platter_lcd"
+    k3_geometry_mode: "platter_and_lcd_roi"
     affordance_type: "crop_roi"
-    subskill_ids: ["3-C"]
+    subskill_ids: ["3-C1", "3-C2", "3-C"]
     toner_slot: null
     manual_name_en: "Zone_L Digital Scale Platter & Blue-Backlit LCD"
     manual_name_ko: "디지털 전자저울 짐판 및 파란색 백라이트 LCD"
-    kp0: "전자저울 수평 짐판 정중앙"
-    kp1: "파란색 백라이트 LCD 숫자창 좌상단 꼭짓점"
-    kp2: "파란색 백라이트 LCD 숫자창 우하단 꼭짓점"
+    kp0: "전자저울 은색 수평 짐판 정중앙 (안착 기하 원점)"
+    kp1: "LCD 숫자 글자 정방향 기준 액정창 좌상단 꼭짓점 (ROI 크롭 시점)"
+    kp2: "LCD 숫자 글자 정방향 기준 액정창 우하단 꼭짓점 (ROI 크롭 종점)"
     nominal_bbox_1000: [330, 560, 670, 820]
     nominal_point_1000: [500, 690]
     visual_grounding_cue_en: "glowing blue backlit digital LCD readout screen displaying digits at bottom-right of scale (NOT the large metal weighing platter)"
@@ -300,14 +322,15 @@ canonical_parts:
 
   - class_id: 9
     canonical_id: "collection_box_opening"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "pinch_edge"
     subskill_ids: ["1-C"]
     toner_slot: null
     manual_name_en: "Zone_R Inclined A4 Paper Collection Box Opening"
     manual_name_ko: "우측 경사형 A4 수거 박스 개구부"
-    kp0: "우측 경사 A4 빈 박스 전면 개구부 중심점"
-    kp1: "전면 개구부 하단 좌측 내벽 모서리"
-    kp2: "전면 개구부 하단 우측 내벽 모서리"
+    kp0: "우측 경사 A4 수거 박스 전면 개구부 중심점"
+    kp1: "실물 정면 개구부 하단 좌측 내벽 모서리"
+    kp2: "실물 정면 개구부 하단 우측 내벽 모서리"
     nominal_bbox_1000: [300, 300, 700, 740]
     nominal_point_1000: [500, 520]
     visual_grounding_cue_en: "open front mouth of inclined A4 cardboard paper collection box on right side"
@@ -315,14 +338,15 @@ canonical_parts:
 
   - class_id: 10
     canonical_id: "adf_slot"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "pinch_edge"
     subskill_ids: ["2-A"]
     toner_slot: null
     manual_name_en: "Document Feeder Input Tray & Width Guides (ADF)"
     manual_name_ko: "문서 공급 장치(ADF) 급지 투입구"
     kp0: "상단 ADF 원고 투입 롤러 기준선 정중앙"
-    kp1: "좌측 원본 너비 조절 가이드 내측 끝점"
-    kp2: "우측 원본 너비 조절 가이드 내측 끝점"
+    kp1: "실물 정면 좌측 원본 너비 조절 가이드 내측 끝점"
+    kp2: "실물 정면 우측 원본 너비 조절 가이드 내측 끝점"
     nominal_bbox_1000: [280, 260, 740, 660]
     nominal_point_1000: [510, 460]
     visual_grounding_cue_en: "top automatic document feeder (ADF) paper input tray and width guides on top of printer"
@@ -330,14 +354,15 @@ canonical_parts:
 
   - class_id: 11
     canonical_id: "copy_button"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "press_button"
     subskill_ids: ["2-C"]
     toner_slot: null
-    manual_name_en: "Control Panel Start (Mono/Color #20) & Copy Mode (#8) Button"
-    manual_name_ko: "전면 조작부 시작/복사 물리 버튼"
-    kp0: "전면 조작부 시작(Start · 흑백/컬러 다이아몬드) 또는 복사(Copy 모드) 물리 버튼 정중앙"
-    kp1: "대상 물리 버튼 외곽 좌측 경계점 (#8 Copy 모드 vs #20 Start 흑백/컬러 구분)"
-    kp2: "대상 물리 버튼 외곽 우측 경계점"
+    manual_name_en: "Control Panel Start (Mono/Color #20) Diamond Buttons"
+    manual_name_ko: "전면 조작부 우측 #20 시작(흑백/컬러 다이아몬드) 버튼"
+    kp0: "전면 조작부 우측 #20 흑백 Start 다이아몬드 물리 버튼 정중앙 (주 기준 원점)"
+    kp1: "실물 정면 좌측 #20 흑백 Start 다이아몬드 물리 버튼 정중앙"
+    kp2: "실물 정면 우측 #20 컬러 Start 다이아몬드(3색 점) 물리 버튼 정중앙"
     nominal_bbox_1000: [360, 340, 640, 640]
     nominal_point_1000: [500, 490]
     visual_grounding_cue_en: "far-right diamond Start button (#20 Mono or Color Start diamond button on far upper-right control panel, below red X Cancel button)"
@@ -345,14 +370,15 @@ canonical_parts:
 
   - class_id: 12
     canonical_id: "front_cover_grip"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "center_handle"
-    subskill_ids: []
+    subskill_ids: ["3-A", "3-E"]
     toner_slot: null
     manual_name_en: "Front Handle & Front Cover (#5 / #7)"
     manual_name_ko: "앞 덮개 상단 개폐 손잡이 홈"
     kp0: "앞덮개 상단 중앙 개폐 손잡이 홈(Front handle) 정중앙"
-    kp1: "하단 좌측 힌지축 전면 기준점"
-    kp2: "하단 우측 힌지축 전면 기준점"
+    kp1: "실물 정면 앞덮개 하단 좌측 힌지축 전면 기준점"
+    kp2: "실물 정면 앞덮개 하단 우측 힌지축 전면 기준점"
     nominal_bbox_1000: [380, 260, 620, 440]
     nominal_point_1000: [500, 350]
     visual_grounding_cue_en: "grey recessed front cover pull handle in center of printer front door"
@@ -360,14 +386,15 @@ canonical_parts:
 
   - class_id: 13
     canonical_id: "input_tray_handle"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "center_handle"
     subskill_ids: ["4-A"]
     toner_slot: null
     manual_name_en: "Lower Paper Tray Front Pull Handle (#6 Tray)"
     manual_name_ko: "하단 급지함(용지함 1) 전면 인출 손잡이"
-    kp0: "용지함 전면 인출 손잡이 홈 정중앙 (주 파지점)"
-    kp1: "전면 인출 손잡이 홈 좌측 끝단"
-    kp2: "전면 인출 손잡이 홈 우측 끝단"
+    kp0: "하단 용지함 전면 인출 손잡이 홈 정중앙"
+    kp1: "실물 정면 전면 인출 손잡이 홈 좌측 끝단"
+    kp2: "실물 정면 전면 인출 손잡이 홈 우측 끝단"
     nominal_bbox_1000: [320, 540, 680, 830]
     nominal_point_1000: [500, 685]
     visual_grounding_cue_en: "bottom pulled-out translucent paper cassette drawer front center pull handle grip at very bottom of printer"
@@ -375,14 +402,15 @@ canonical_parts:
 
   - class_id: 14
     canonical_id: "input_slot_lower"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "center_handle"
     subskill_ids: ["4-B"]
     toner_slot: null
     manual_name_en: "Lower Paper Tray Empty Docking Bay"
     manual_name_ko: "본체 하부 급지 카세트 빈 슬롯 입구"
     kp0: "본체 하부 카세트 빈 슬롯 입구 정중앙"
-    kp1: "하부 슬롯 좌측 레일 입구"
-    kp2: "하부 슬롯 우측 레일 입구"
+    kp1: "실물 정면 하부 슬롯 좌측 레일 입구"
+    kp2: "실물 정면 하부 슬롯 우측 레일 입구"
     nominal_bbox_1000: [320, 520, 680, 820]
     nominal_point_1000: [500, 670]
     visual_grounding_cue_en: "bottom empty paper cassette docking bay slot opening at base of printer"
@@ -390,14 +418,15 @@ canonical_parts:
 
   - class_id: 15
     canonical_id: "output_bin_paper"
+    k3_geometry_mode: "origin_and_lr_axis"
     affordance_type: "pinch_edge"
     subskill_ids: ["1-A"]
     toner_slot: null
     manual_name_en: "Output Tray & Output Support Protruding A4 Paper (#8)"
     manual_name_ko: "중앙 배지함 돌출 A4 출력 용지"
-    kp0: "배지함 돌출 A4 출력 용지 선단 핀치 파지 정중앙"
-    kp1: "돌출 A4 출력 용지 선단 좌측 모서리"
-    kp2: "돌출 A4 출력 용지 선단 우측 모서리"
+    kp0: "중앙 배지함 돌출 A4 출력 용지 선단 정중앙"
+    kp1: "실물 정면 돌출 A4 출력 용지 선단 좌측 모서리"
+    kp2: "실물 정면 돌출 A4 출력 용지 선단 우측 모서리"
     nominal_bbox_1000: [240, 320, 720, 600]
     nominal_point_1000: [480, 460]
     visual_grounding_cue_en: "upper-middle protruding white A4 paper stack sticking out of center output bin above grey front handle (NOT the bottom drawer)"

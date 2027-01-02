@@ -20,6 +20,8 @@ docs/*
 !docs/01_PRD
 !docs/02_전략문서
 !docs/09_결정기록_및_계약
+# Unratified C03 draft notes & binary reference images stay on Google Drive only
+docs/09_결정기록_및_계약/contracts/C03_*
 
 # Artifacts warehouse (models, TRT caches, SQLite/logs, and external data_pool symlink)
 artifacts/*

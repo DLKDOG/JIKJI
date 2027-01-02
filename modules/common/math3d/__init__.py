@@ -9,7 +9,11 @@ from modules.common.math3d.pinhole_projection import (
     project_base_points_with_zbuffer,
     sample_valid_depth_m,
 )
-from modules.common.math3d.seam_delta import compute_seam_delta_6d, compute_z_stack_mm
+from modules.common.math3d.seam_delta import (
+    build_part_se3_from_k3_and_normal,
+    compute_seam_delta_6d,
+    compute_z_stack_mm,
+)
 from modules.common.math3d.transforms import (
     matrix_to_quat_wxyz,
     matrix_to_rpy_rad,
@@ -28,6 +32,7 @@ from modules.common.math3d.transforms import (
 
 __all__ = [
     "PinholeIntrinsics",
+    "build_part_se3_from_k3_and_normal",
     "compose_camera_optical_se3_in_base",
     "compute_seam_delta_6d",
     "compute_z_stack_mm",

@@ -15,10 +15,53 @@ import shutil
 from typing import Any, Iterable, Sequence
 import numpy as np
 
-from modules.common.contracts import parse_raw_capture_session_manifest
+from modules.common.contracts import load_workcell_ontology, parse_raw_capture_session_manifest
 from modules.common.io_png import read_depth16_png, read_rgb8_png
 from modules.common.math3d import pose_zyz_to_se3, quat_wxyz_to_matrix, rotation_angle_deg_between
 from modules.common.runtime_env import resolve_data_root
+
+
+def resolve_c02_target_metadata(target_name: str, capture_kind: str = "vision_sweep") -> dict[str, Any]:
+    """Map raw capture `target_name` onto Constitutional `C02` (`0..15` canonical classes + `DEFERRED_TBD`)."""
+    ont = load_workcell_ontology()
+    tname = (target_name or "").strip()
+    ckind = (capture_kind or "vision_sweep").strip()
+
+    base_info: dict[str, Any] = {
+        "target_device": ont.canonical_device_id,
+        "target_device_display_name": ont.device_display_name,
+        "ontology_contract": ont.contract_id,
+        "canonical_target_id": None,
+        "canonical_class_id": None,
+        "is_deferred_tbd": False,
+        "deferred_rule_id": None,
+        "composite_candidate_class_ids": None,
+    }
+    if tname in ont.parts_by_id:
+        spec = ont.parts_by_id[tname]
+        base_info["canonical_target_id"] = spec.canonical_id
+        base_info["canonical_class_id"] = int(spec.class_id)
+        return base_info
+    if tname == "paper_sheet":
+        # ADR-008 / C02: unify standalone pinchable A4 sheet sweeps into class 15 (`output_bin_paper`)
+        spec = ont.parts_by_id["output_bin_paper"]
+        base_info["canonical_target_id"] = spec.canonical_id
+        base_info["canonical_class_id"] = int(spec.class_id)
+        return base_info
+    if tname == "scanner_glass_platen":
+        # ADR-008: isolate flatbed glass platen into `deferred_tbd` so 0..15 YOLO training stays unpolluted
+        base_info["is_deferred_tbd"] = True
+        base_info["deferred_rule_id"] = "DEFERRED_flatbed_scanner_copy"
+        return base_info
+    if tname == "toner_bay_insitu":
+        base_info["composite_candidate_class_ids"] = [0, 1, 2, 3, 4, 5, 6, 7]
+        return base_info
+    if tname == "printer_global_state":
+        base_info["composite_candidate_class_ids"] = [10, 11, 12, 13, 14, 15]
+        return base_info
+    if ckind == "exception_scene" or "anomaly" in tname:
+        base_info["is_exception_scene"] = True
+    return base_info
 
 
 def compute_laplacian_variance_gray(gray_2d: np.ndarray) -> float:
@@ -121,6 +164,42 @@ def _discover_camera_dirs(session_dir: Path) -> dict[str, Path]:
     return discovered
 
 
+def find_existing_session_clips(out_base: Path, session_id: str) -> dict[str, dict[str, Any]]:
+    """Discover already-extracted clip directories for `session_id` across all splits to protect existing labels."""
+    found: dict[str, dict[str, Any]] = {}
+    prefix = f"{session_id}_"
+    for sp in ("train", "val", "test", "deferred_tbd"):
+        sdir = out_base / sp
+        if not sdir.is_dir():
+            continue
+        for cdir in sorted(sdir.iterdir()):
+            if not cdir.is_dir() or not cdir.name.startswith(prefix):
+                continue
+            cam_id = cdir.name[len(prefix) :]
+            rgb_cnt = len(list((cdir / "rgb").glob("*.png"))) if (cdir / "rgb").is_dir() else 0
+            lbl_cnt = len(list((cdir / "labels").glob("*.txt"))) if (cdir / "labels").is_dir() else 0
+            has_landmarks = (cdir / "landmarks_3d.json").is_file()
+            found[cam_id] = {
+                "split": sp,
+                "out_dir": cdir,
+                "kept": rgb_cnt,
+                "label_count": lbl_cnt,
+                "has_landmarks": has_landmarks,
+            }
+    return found
+
+
+def _infer_split_for_new_session(session_id: str, target_state: str | None, is_deferred_tbd: bool) -> str:
+    if is_deferred_tbd:
+        return "deferred_tbd"
+    st = (target_state or "").strip().lower()
+    if st.endswith(("_val", "_val2")):
+        return "val"
+    if st.endswith(("_test", "_test2")):
+        return "test"
+    return assign_clip_level_split(session_id)
+
+
 def process_raw_vision_session(
     session_dir: Path,
     *,
@@ -133,8 +212,15 @@ def process_raw_vision_session(
     min_valid_depth_ratio: float = 0.15,
     max_frames_per_cam: int = 40,
     strict: bool = False,
+    skip_existing_labeled: bool = True,
+    skip_if_extracted: bool = False,
 ) -> dict[str, Any]:
-    """Clean a raw capture session across all recorded cameras and assign a deterministic clip split."""
+    """Clean a raw capture session across all recorded cameras and assign a deterministic clip split.
+
+    When `skip_existing_labeled=True` (default), any session that already has `labels/*.txt` or
+    `landmarks_3d.json` in `01_extracted_vision_frames/{train,val,test,deferred_tbd}` is 100% protected
+    and skipped without touching its files or overwriting its stratified split in `splits_manifest_v1.json`.
+    """
     session_dir = Path(session_dir).resolve()
     meta_path = session_dir / "session_meta.json"
     if not meta_path.is_file():
@@ -142,10 +228,45 @@ def process_raw_vision_session(
     raw_meta = json.loads(meta_path.read_text(encoding="utf-8")) if meta_path.is_file() else {"session_id": session_dir.name}
     manifest, warnings = parse_raw_capture_session_manifest(raw_meta, strict=strict)
 
-    # Split is keyed strictly on session_id so simultaneous D405+D455f captures stay in the SAME split!
-    split = assign_clip_level_split(manifest.session_id)
+    c02_meta = resolve_c02_target_metadata(manifest.target_name or "", manifest.capture_kind)
     out_base = Path(ready_root) if ready_root is not None else (resolve_data_root() / "02_training_ready" / "01_extracted_vision_frames")
     out_base.mkdir(parents=True, exist_ok=True)
+    splits_manifest_path = out_base / "splits_manifest_v1.json"
+
+    existing_clips = find_existing_session_clips(out_base, manifest.session_id)
+    if existing_clips:
+        has_any_labels = any(
+            int(info["label_count"]) > 0 or bool(info["has_landmarks"])
+            for info in existing_clips.values()
+        )
+        has_any_extracted_rgb = any(int(info["kept"]) > 0 for info in existing_clips.values())
+        if (skip_existing_labeled and has_any_labels) or (skip_if_extracted and has_any_extracted_rgb):
+            existing_split = next(iter(existing_clips.values()))["split"]
+            reason = "existing_labels_protected" if (skip_existing_labeled and has_any_labels) else "already_extracted"
+            existing_cam_summaries = {
+                cid: {
+                    "out_dir": str(info["out_dir"]),
+                    "kept": int(info["kept"]),
+                    "dropped_blur": 0,
+                    "dropped_dup": 0,
+                    "dropped_invalid_depth": 0,
+                }
+                for cid, info in sorted(existing_clips.items())
+            }
+            return {
+                "session_id": manifest.session_id,
+                "split": existing_split,
+                "skipped_existing": True,
+                "skip_reason": reason,
+                "cameras": existing_cam_summaries,
+                "warnings": warnings,
+                "splits_manifest": str(splits_manifest_path),
+            }
+        # Preserve already-assigned split on disk if re-extracting an unlabeled session
+        split = next(iter(existing_clips.values()))["split"]
+    else:
+        # Split is keyed strictly on session_id (with explicit `_val` / `_test` suffix support)
+        split = _infer_split_for_new_session(manifest.session_id, manifest.target_state, bool(c02_meta["is_deferred_tbd"]))
 
     pose_map = _load_pose_records(session_dir)
     cam_dirs = _discover_camera_dirs(session_dir)
@@ -224,8 +345,14 @@ def process_raw_vision_session(
 
         if kept_pose_lines:
             (clip_out / "poses.jsonl").write_text("\n".join(kept_pose_lines) + "\n", encoding="utf-8")
+        enriched_meta = {
+            **raw_meta,
+            **{k: v for k, v in c02_meta.items() if v is not None or k in ("canonical_target_id", "canonical_class_id")},
+            "assigned_split": split,
+            "camera_id": cam_id,
+        }
         (clip_out / "session_meta.json").write_text(
-            json.dumps({**raw_meta, "assigned_split": split, "camera_id": cam_id}, indent=2, ensure_ascii=False),
+            json.dumps(enriched_meta, indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
         camera_summaries[cam_id] = {
@@ -240,12 +367,17 @@ def process_raw_vision_session(
     splits_doc: dict[str, Any] = (
         json.loads(splits_manifest_path.read_text(encoding="utf-8"))
         if splits_manifest_path.is_file()
-        else {"schema_version": "1.0", "sessions": {}}
+        else {"schema_version": "1.1", "sessions": {}}
     )
+    splits_doc["target_device"] = c02_meta["target_device"]
+    splits_doc["ontology_contract"] = c02_meta["ontology_contract"]
     splits_doc.setdefault("sessions", {})[manifest.session_id] = {
         "split": split,
         "target_name": manifest.target_name,
         "target_state": manifest.target_state,
+        "canonical_target_id": c02_meta["canonical_target_id"],
+        "canonical_class_id": c02_meta["canonical_class_id"],
+        "deferred_rule_id": c02_meta["deferred_rule_id"],
         "cameras": camera_summaries,
     }
     splits_manifest_path.write_text(json.dumps(splits_doc, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -253,9 +385,261 @@ def process_raw_vision_session(
     return {
         "session_id": manifest.session_id,
         "split": split,
+        "skipped_existing": False,
         "cameras": camera_summaries,
         "warnings": warnings,
         "splits_manifest": str(splits_manifest_path),
+    }
+
+
+def _pick_preferred_val_sessions(
+    target_name: str,
+    unlocked_sessions: list[tuple[str, str, str]],
+    needed_val: int,
+) -> list[str]:
+    """Deterministically choose informative `val` sessions without touching already-labeled pilot clips."""
+    if needed_val <= 0 or not unlocked_sessions:
+        return []
+    # Prefer `test` pool first when `train` only has 2 sessions so `train` retains >= 2 sessions
+    train_cnt = sum(1 for _, sp, _ in unlocked_sessions if sp == "train")
+    chosen: list[str] = []
+
+    if target_name == "toner_bay_insitu":
+        # Prefer all-4-empty-slots session in `val` to cover rare slot classes 4..7 (`ADR-008` Task 1-3)
+        for sid, _, st in unlocked_sessions:
+            if "all_4_slots_empty" in st:
+                return [sid]
+    if target_name == "printer_global_state":
+        # Prefer front0deg top/panel session + side270 test session for 2 `val` sessions (`ADR-008` Task 1-3)
+        for kw in ("front0deg", "side270deg"):
+            for sid, _, st in unlocked_sessions:
+                if kw in st and sid not in chosen:
+                    chosen.append(sid)
+                    break
+        if len(chosen) >= needed_val:
+            return chosen[:needed_val]
+    if target_name == "input_tray_handle" and needed_val >= 2:
+        # Pick 1 empty + 1 has_paper session so `val` evaluates both binary tray paper states
+        empty_cand = next((sid for sid, sp, st in unlocked_sessions if sp == "train" and "empty" in st), None)
+        loaded_cand = next(
+            (sid for sid, sp, st in unlocked_sessions if sp == "train" and ("has_paper" in st or "loaded" in st)),
+            None,
+        )
+        for c in (empty_cand, loaded_cand):
+            if c and c not in chosen:
+                chosen.append(c)
+        if len(chosen) >= needed_val:
+            return chosen[:needed_val]
+
+    # General deterministic fallback: move from `test` if `train_cnt <= 2`, else move middle/second `train` session
+    ordered = sorted(
+        unlocked_sessions,
+        key=lambda x: (0 if (x[1] == "test" and train_cnt <= 2) else (1 if x[1] == "train" else 2), x[0]),
+    )
+    for sid, _, _ in ordered:
+        if sid not in chosen:
+            chosen.append(sid)
+        if len(chosen) >= needed_val:
+            break
+    return chosen
+
+
+def rebalance_extracted_splits_stratified(ready_root: Path | None = None) -> dict[str, Any]:
+    """Stratify `01_extracted_vision_frames/` into `train/val/test/deferred_tbd` without modifying any PNG/pose/pilot label."""
+    base = (
+        Path(ready_root).resolve()
+        if ready_root is not None
+        else (resolve_data_root() / "02_training_ready" / "01_extracted_vision_frames").resolve()
+    )
+    sm_path = base / "splits_manifest_v1.json"
+    sm_doc: dict[str, Any] = (
+        json.loads(sm_path.read_text(encoding="utf-8")) if sm_path.is_file() else {"schema_version": "1.1", "sessions": {}}
+    )
+    manifest_sessions: dict[str, Any] = sm_doc.get("sessions", {})
+
+    # 1. Discover all physical clip directories across train/val/test/deferred_tbd
+    all_splits = ("train", "val", "test", "deferred_tbd")
+    for sp in all_splits:
+        (base / sp).mkdir(parents=True, exist_ok=True)
+
+    clip_dirs_by_session: dict[str, dict[str, tuple[str, Path]]] = {}
+    session_meta_sample: dict[str, dict[str, Any]] = {}
+    locked_split_by_session: dict[str, str] = {}
+
+    for sp in all_splits:
+        sdir = base / sp
+        for cdir in sorted(sdir.iterdir()):
+            if not cdir.is_dir():
+                continue
+            mp = cdir / "session_meta.json"
+            meta = json.loads(mp.read_text(encoding="utf-8")) if mp.is_file() else {}
+            sid = str(meta.get("session_id") or cdir.name.rsplit("_", 1)[0])
+            cam_id = str(meta.get("camera_id") or cdir.name.rsplit("_", 1)[-1])
+            clip_dirs_by_session.setdefault(sid, {})[cam_id] = (sp, cdir)
+            if meta and sid not in session_meta_sample:
+                session_meta_sample[sid] = meta
+            lbls = list((cdir / "labels").glob("*.txt")) if (cdir / "labels").is_dir() else []
+            if lbls:
+                locked_split_by_session[sid] = sp
+
+    # Repair missing `session_meta.json` or mark non-manifest incomplete orphan retakes so `:8091` stays clean
+    active_session_ids = sorted(manifest_sessions.keys()) if manifest_sessions else sorted(clip_dirs_by_session.keys())
+    orphan_sids = sorted(set(clip_dirs_by_session.keys()) - set(active_session_ids))
+    for osid in orphan_sids:
+        sample_meta = dict(session_meta_sample.get(osid, {"session_id": osid}))
+        for cam_id, (sp, cdir) in clip_dirs_by_session[osid].items():
+            if not (cdir / "session_meta.json").is_file():
+                (cdir / "session_meta.json").write_text(
+                    json.dumps({**sample_meta, "assigned_split": sp, "camera_id": cam_id}, indent=2, ensure_ascii=False),
+                    encoding="utf-8",
+                )
+            if not (cdir / "poses.jsonl").is_file() and not (cdir / "qa_review.json").is_file():
+                for _, (_, peer_cdir) in clip_dirs_by_session[osid].items():
+                    if not (peer_cdir / "qa_review.json").is_file():
+                        (peer_cdir / "qa_review.json").write_text(
+                            json.dumps(
+                                {
+                                    "verdict": "retake",
+                                    "notes": "splits_manifest_v1 외 불완전 재촬영 이전 클립 (d455f poses.jsonl 누락)",
+                                },
+                                indent=2,
+                                ensure_ascii=False,
+                            ),
+                            encoding="utf-8",
+                        )
+
+    # 2. Group active sessions by target_name and compute desired split per session
+    desired_split: dict[str, str] = {}
+    by_target: dict[str, list[str]] = {}
+    for sid in active_session_ids:
+        if sid not in clip_dirs_by_session:
+            continue
+        m_entry = manifest_sessions.get(sid, {})
+        sample_meta = session_meta_sample.get(sid, {})
+        tname = str(m_entry.get("target_name") or sample_meta.get("target_name") or "")
+        ckind = str(sample_meta.get("capture_kind") or ("exception_scene" if "exception_scene" in sid else "vision_sweep"))
+        c02 = resolve_c02_target_metadata(tname, ckind)
+
+        # Ensure twin cameras start from a consistent current split (locked split wins)
+        curr_splits = [sp for (sp, _) in clip_dirs_by_session[sid].values()]
+        curr_sp = locked_split_by_session.get(sid, curr_splits[0])
+
+        if c02["is_deferred_tbd"]:
+            desired_split[sid] = "deferred_tbd"
+        else:
+            desired_split[sid] = "train" if curr_sp == "deferred_tbd" else curr_sp
+            by_target.setdefault(tname, []).append(sid)
+
+    for tname, sids in sorted(by_target.items()):
+        if len(sids) == 1:
+            # Rare 1-session fixed parts MUST live in `train` (`train: 0` strictly forbidden!)
+            only_sid = sids[0]
+            if only_sid not in locked_split_by_session:
+                desired_split[only_sid] = "train"
+            continue
+
+        # Multi-session targets (`len(sids) >= 2`): guarantee `train >= 1` AND `val >= 1`
+        train_sids = [s for s in sids if desired_split[s] == "train"]
+        val_sids = [s for s in sids if desired_split[s] == "val"]
+
+        if not train_sids:
+            unlocked = [s for s in sids if s not in locked_split_by_session and desired_split[s] != "train"]
+            if unlocked:
+                desired_split[unlocked[0]] = "train"
+                train_sids = [s for s in sids if desired_split[s] == "train"]
+                val_sids = [s for s in sids if desired_split[s] == "val"]
+
+        target_min_val = 2 if tname in ("input_tray_handle", "printer_global_state") and len(sids) >= 7 else 1
+        if len(val_sids) < target_min_val:
+            needed = target_min_val - len(val_sids)
+            unlocked_tuples = [
+                (
+                    s,
+                    desired_split[s],
+                    str(
+                        manifest_sessions.get(s, {}).get("target_state")
+                        or session_meta_sample.get(s, {}).get("target_state")
+                        or ""
+                    ),
+                )
+                for s in sids
+                if s not in locked_split_by_session and desired_split[s] != "val"
+            ]
+            # Never drain the last `train` session
+            picks = _pick_preferred_val_sessions(tname, unlocked_tuples, needed)
+            for psid in picks:
+                rem_train = sum(1 for s in sids if (desired_split[s] == "train" and s != psid))
+                if desired_split[psid] == "train" and rem_train < 1:
+                    continue
+                desired_split[psid] = "val"
+
+    # 3. Execute physical clip moves (preserving 100% of files inside each clip) & enrich metadata
+    moved_clips: list[dict[str, str]] = []
+    ont = load_workcell_ontology()
+    for sid in active_session_ids:
+        if sid not in clip_dirs_by_session:
+            continue
+        dst_split = desired_split[sid]
+        m_entry = manifest_sessions.setdefault(sid, {})
+        sample_meta = session_meta_sample.get(sid, {})
+        tname = str(m_entry.get("target_name") or sample_meta.get("target_name") or "")
+        tstate = str(m_entry.get("target_state") or sample_meta.get("target_state") or "")
+        ckind = str(sample_meta.get("capture_kind") or ("exception_scene" if "exception_scene" in sid else "vision_sweep"))
+        c02 = resolve_c02_target_metadata(tname, ckind)
+
+        m_entry["split"] = dst_split
+        m_entry["target_name"] = tname
+        m_entry["target_state"] = tstate
+        m_entry["canonical_target_id"] = c02["canonical_target_id"]
+        m_entry["canonical_class_id"] = c02["canonical_class_id"]
+        m_entry["deferred_rule_id"] = c02["deferred_rule_id"]
+        cams_manifest = m_entry.setdefault("cameras", {})
+
+        for cam_id, (curr_sp, curr_dir) in sorted(clip_dirs_by_session[sid].items()):
+            dst_dir = base / dst_split / curr_dir.name
+            if curr_dir.resolve() != dst_dir.resolve():
+                if dst_dir.exists():
+                    raise FileExistsError(f"Destination clip already exists: {dst_dir}")
+                shutil.move(str(curr_dir), str(dst_dir))
+                moved_clips.append({"clip": curr_dir.name, "from": curr_sp, "to": dst_split})
+
+            mp = dst_dir / "session_meta.json"
+            orig_meta = json.loads(mp.read_text(encoding="utf-8")) if mp.is_file() else dict(sample_meta)
+            updated_meta = {
+                **orig_meta,
+                "target_device": ont.canonical_device_id,
+                "target_device_display_name": ont.device_display_name,
+                "ontology_contract": ont.contract_id,
+                "canonical_target_id": c02["canonical_target_id"],
+                "canonical_class_id": c02["canonical_class_id"],
+                "assigned_split": dst_split,
+                "camera_id": cam_id,
+            }
+            if c02["deferred_rule_id"] is not None:
+                updated_meta["deferred_rule_id"] = c02["deferred_rule_id"]
+            if c02["composite_candidate_class_ids"] is not None:
+                updated_meta["composite_candidate_class_ids"] = c02["composite_candidate_class_ids"]
+            mp.write_text(json.dumps(updated_meta, indent=2, ensure_ascii=False), encoding="utf-8")
+
+            rgb_cnt = len(list((dst_dir / "rgb").glob("*.png"))) if (dst_dir / "rgb").is_dir() else 0
+            cam_rec = cams_manifest.setdefault(cam_id, {"kept": rgb_cnt, "dropped_blur": 0, "dropped_dup": 0, "dropped_invalid_depth": 0})
+            cam_rec["out_dir"] = str(dst_dir)
+            cam_rec["kept"] = rgb_cnt
+
+    sm_doc["schema_version"] = "1.1"
+    sm_doc["target_device"] = ont.canonical_device_id
+    sm_doc["target_device_display_name"] = ont.device_display_name
+    sm_doc["ontology_contract"] = ont.contract_id
+    sm_path.write_text(json.dumps(sm_doc, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    return {
+        "ok": True,
+        "ready_root": str(base),
+        "total_manifest_sessions": len(active_session_ids),
+        "locked_pilot_sessions": locked_split_by_session,
+        "moved_clips_count": len(moved_clips),
+        "moved_clips": moved_clips,
+        "splits_manifest": str(sm_path),
     }
 
 
@@ -267,6 +651,11 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--min-sharpness", type=float, default=85.0)
     parser.add_argument("--min-diff", type=float, default=6.5)
     parser.add_argument("--strict", action="store_true")
+    parser.add_argument(
+        "--force-overwrite-labeled",
+        action="store_true",
+        help="Override default label protection (DANGEROUS: default protects existing labels/*.txt & landmarks_3d.json)",
+    )
     args = parser.parse_args(argv)
 
     targets: list[Path] = []
@@ -286,10 +675,25 @@ def main(argv: list[str] | None = None) -> int:
             min_laplacian_var=args.min_sharpness,
             min_scene_diff=args.min_diff,
             strict=args.strict,
+            skip_existing_labeled=not args.force_overwrite_labeled,
+            skip_if_extracted=(args.session_dir is None and not args.force_overwrite_labeled),
         )
         for t in targets
     ]
-    print(json.dumps({"processed_sessions": len(results), "results": results}, indent=2, ensure_ascii=False))
+    skipped_cnt = sum(1 for r in results if r.get("skipped_existing"))
+    extracted_cnt = len(results) - skipped_cnt
+    print(
+        json.dumps(
+            {
+                "processed_sessions": len(results),
+                "newly_extracted_sessions": extracted_cnt,
+                "skipped_existing_sessions": skipped_cnt,
+                "results": results,
+            },
+            indent=2,
+            ensure_ascii=False,
+        )
+    )
     return 0
 
 

@@ -21,21 +21,50 @@ import urllib.request
 import numpy as np
 import yaml
 
-from modules.common.contracts import SEVEN_SUBSKILL_SPECS, get_subskill_spec
-from modules.common.io_png import read_depth16_png, read_rgb8_png
+from modules.common.contracts import SEVEN_SUBSKILL_SPECS, get_subskill_spec, load_workcell_ontology
+from modules.common.io_png import read_depth16_png as _pure_read_depth16, read_rgb8_png as _pure_read_rgb8
+
+try:
+    import cv2 as _cv2  # type: ignore[import-not-found]
+except Exception:  # noqa: BLE001
+    _cv2 = None
+
+
+def read_rgb8_png(path: Path) -> np.ndarray:
+    if _cv2 is not None:
+        bgr = _cv2.imread(str(path), _cv2.IMREAD_COLOR)
+        if bgr is not None:
+            return np.ascontiguousarray(bgr[..., ::-1])
+    return _pure_read_rgb8(path)
+
+
+def read_depth16_png(path: Path) -> np.ndarray:
+    if _cv2 is not None:
+        arr = _cv2.imread(str(path), _cv2.IMREAD_UNCHANGED)
+        if arr is not None:
+            return (arr[..., 0] if arr.ndim == 3 else arr).astype(np.uint16)
+    return _pure_read_depth16(path)
 from modules.common.runtime_env import CONFIG_DIR, PROJECT_ROOT, resolve_data_root
 from modules.data.processors.contact_trimmer import (
     export_physical_resistance_yaml,
     extract_physical_resistance_metrics,
 )
 from modules.data.processors.dataset_exporter import (
+    build_dataset_handoff_manifest,
     compile_scale_lcd_and_exception_datasets,
+    compile_state_classification_dataset,
+    export_balanced_golden_yolo_dataset,
     export_yolo_data_yaml,
     prepare_training_ready_layout,
 )
 from modules.data.processors.k3_projector import project_k3_clip_interactive
 from modules.data.processors.subskill_compiler import compile_subskill_episode
-from modules.data.processors.vision_extractor import compute_laplacian_variance_gray, process_raw_vision_session
+from modules.data.processors.vision_extractor import (
+    compute_laplacian_variance_gray,
+    process_raw_vision_session,
+    rebalance_extracted_splits_stratified,
+    resolve_c02_target_metadata,
+)
 from modules.data.qc_gates.field_quick_qc import summarize_clip_quality
 
 
@@ -65,10 +94,24 @@ class DataConsoleService:
         )
         default_url = str(self._plan_doc.get("default_pendant_url", "http://127.0.0.1:8090"))
         self.pendant_url: str = (pendant_url or default_url).rstrip("/")
+        self._staging_qc_cache: dict[tuple[str, float], dict[str, Any]] = {}
 
     def get_k3_classes(self) -> dict[int, dict[str, Any]]:
-        raw = self._plan_doc.get("k3_classes") or {}
-        return {int(k): dict(v) for k, v in raw.items()}
+        ont = load_workcell_ontology()
+        raw_plan = self._plan_doc.get("k3_classes") or {}
+        plan_by_cid = {int(k): dict(v) for k, v in raw_plan.items()}
+        merged: dict[int, dict[str, Any]] = {}
+        for cid, spec in sorted(ont.parts_by_class_id.items()):
+            p_entry = plan_by_cid.get(cid, {})
+            merged[cid] = {
+                "name": spec.canonical_id,
+                "manual_name_ko": spec.manual_name_ko,
+                "k3_geometry_mode": spec.k3_geometry_mode,
+                "kp0": str(p_entry.get("kp0") or spec.kp0),
+                "kp1": str(p_entry.get("kp1") or spec.kp1),
+                "kp2": str(p_entry.get("kp2") or spec.kp2),
+            }
+        return merged
 
     # ------------------------------------------------------------------
     # 1. Shot Plan & Live Progress + Optional Non-Motor `:8090` Bridge
@@ -91,11 +134,14 @@ class DataConsoleService:
     def get_plan_and_progress(self) -> dict[str, Any]:
         metas = self._scan_staging_metas()
         count_by_target: dict[tuple[str, str], int] = {}
+        states_by_target: dict[tuple[str, str], list[str]] = {}
         for _, m in metas:
             kind = str(m.get("capture_kind", "vision_sweep"))
             tname = str(m.get("target_name", ""))
+            tstate = str(m.get("target_state", "") or "").strip()
             key = (kind, tname)
             count_by_target[key] = count_by_target.get(key, 0) + 1
+            states_by_target.setdefault(key, []).append(tstate)
 
         enriched_items: list[dict[str, Any]] = []
         total_quota = total_collected = 0
@@ -104,7 +150,16 @@ class DataConsoleService:
         for raw_item in self._plan_doc.get("shot_items", []):
             item = dict(raw_item)
             quota = int(item.get("quota", 1))
-            collected = count_by_target.get((str(item.get("capture_kind", "")), str(item.get("target_name", ""))), 0)
+            key = (str(item.get("capture_kind", "")), str(item.get("target_name", "")))
+            req_state = str(item.get("target_state", "") or "").strip()
+            if bool(item.get("match_target_state", False)) and req_state:
+                collected = sum(
+                    1
+                    for st in states_by_target.get(key, [])
+                    if st == req_state or st.startswith(f"{req_state}_")
+                )
+            else:
+                collected = count_by_target.get(key, 0)
             pct = min(100.0, round((collected / max(quota, 1)) * 100.0, 1))
             item["collected"] = collected
             item["progress_pct"] = pct
@@ -185,9 +240,15 @@ class DataConsoleService:
     # ------------------------------------------------------------------
     # 2. Live Staging Quick-QC Inspector
     # ------------------------------------------------------------------
-    def list_staging_sessions(self, sample_frames_max: int = 4) -> list[dict[str, Any]]:
+    def list_staging_sessions(self, sample_frames_max: int = 1, *, fast_meta_only: bool = False) -> list[dict[str, Any]]:
         out: list[dict[str, Any]] = []
-        for sdir, meta in reversed(self._scan_staging_metas()):
+        scanned = list(reversed(self._scan_staging_metas()))
+        effective_samples = 0 if fast_meta_only else sample_frames_max
+        for sdir, meta in scanned:
+            cache_key = (sdir.name, sdir.stat().st_mtime)
+            if not fast_meta_only and cache_key in self._staging_qc_cache:
+                out.append(self._staging_qc_cache[cache_key])
+                continue
             poses_fp = sdir / "poses.jsonl"
             pose_count = (
                 sum(1 for ln in poses_fp.read_text(encoding="utf-8").splitlines() if ln.strip())
@@ -212,22 +273,23 @@ class DataConsoleService:
                 if rgb_files and first_thumb_rel is None:
                     first_thumb_rel = str(rgb_files[0].relative_to(self.data_root))
 
-                # Sample up to N frames for fast sharpness & depth validity inspection
-                step = max(1, len(rgb_files) // max(sample_frames_max, 1))
+                # Sample up to N frames for fast sharpness & depth validity inspection (skipped when fast_meta_only=True)
                 sharp_scores: list[float] = []
                 depth_ratios: list[float] = []
-                for fp in rgb_files[::step][:sample_frames_max]:
-                    sharp_scores.append(compute_laplacian_variance_gray(read_rgb8_png(fp)))
-                    dfp = cdir / "depth_mm" / fp.name
-                    if dfp.is_file():
-                        d_arr = read_depth16_png(dfp)
-                        depth_ratios.append(float(np.mean((d_arr >= 40) & (d_arr <= 2500))))
+                if effective_samples > 0 and rgb_files:
+                    step = max(1, len(rgb_files) // max(effective_samples, 1))
+                    for fp in rgb_files[::step][:effective_samples]:
+                        sharp_scores.append(compute_laplacian_variance_gray(read_rgb8_png(fp)[::2, ::2]))
+                        dfp = cdir / "depth_mm" / fp.name
+                        if dfp.is_file():
+                            d_arr = read_depth16_png(dfp)[::2, ::2]
+                            depth_ratios.append(float(np.mean((d_arr >= 40) & (d_arr <= 2500))))
 
                 qc = summarize_clip_quality(sharp_scores) if sharp_scores else None
-                mean_depth_pct = round((sum(depth_ratios) / len(depth_ratios)) * 100.0, 1) if depth_ratios else 0.0
+                mean_depth_pct = round((sum(depth_ratios) / len(depth_ratios)) * 100.0, 1) if depth_ratios else 100.0
                 if rgb_files and pose_count > 0 and len(rgb_files) != pose_count:
                     warnings.append(f"[{cid}] RGB 장수({len(rgb_files)}) != poses.jsonl({pose_count})")
-                if depth_files and mean_depth_pct < 15.0:
+                if effective_samples > 0 and depth_files and mean_depth_pct < 15.0:
                     warnings.append(f"[{cid}] 유효 Depth 비율 낮음 ({mean_depth_pct}% < 15%)")
                 if qc and qc.warnings:
                     warnings.extend(qc.warnings)
@@ -249,22 +311,23 @@ class DataConsoleService:
             if not bool(meta.get("optical_lock_applied", True)):
                 warnings.append("광학 잠금(WB/노출/Emitter) 미적용 표시")
 
-            out.append(
-                {
-                    "session_id": sdir.name,
-                    "capture_kind": str(meta.get("capture_kind", "vision_sweep")),
-                    "zone_id": str(meta.get("zone_id", "")),
-                    "target_name": str(meta.get("target_name", "")),
-                    "target_state": str(meta.get("target_state", "")),
-                    "gt_weight_g": meta.get("gt_weight_g"),
-                    "optical_lock_applied": bool(meta.get("optical_lock_applied", False)),
-                    "pose_count": pose_count,
-                    "cameras": cam_reports,
-                    "contact_50hz": contact_summary,
-                    "thumbnail_rel": first_thumb_rel,
-                    "warnings": warnings,
-                }
-            )
+            rec_item = {
+                "session_id": sdir.name,
+                "capture_kind": str(meta.get("capture_kind", "vision_sweep")),
+                "zone_id": str(meta.get("zone_id", "")),
+                "target_name": str(meta.get("target_name", "")),
+                "target_state": str(meta.get("target_state", "")),
+                "gt_weight_g": meta.get("gt_weight_g"),
+                "optical_lock_applied": bool(meta.get("optical_lock_applied", False)),
+                "pose_count": pose_count,
+                "cameras": cam_reports,
+                "contact_50hz": contact_summary,
+                "thumbnail_rel": first_thumb_rel,
+                "warnings": warnings,
+            }
+            if not fast_meta_only:
+                self._staging_qc_cache[cache_key] = rec_item
+            out.append(rec_item)
         return out
 
     # ------------------------------------------------------------------
@@ -279,6 +342,7 @@ class DataConsoleService:
         k3_map = self.get_k3_classes()
         name_to_cid = {v["name"]: cid for cid, v in k3_map.items()}
 
+        # Note: `deferred_tbd` (`scanner_glass_platen`) is intentionally excluded from active K=3 labeling!
         for split in ("train", "val", "test"):
             sdir = base / split
             if not sdir.is_dir():
@@ -304,18 +368,69 @@ class DataConsoleService:
                     if (cdir / "landmarks_3d.json").is_file()
                     else None
                 )
+
                 tname = str(meta.get("target_name", ""))
-                suggested_cid = lm["class_id"] if lm else name_to_cid.get(tname, 0)
+                ckind = str(meta.get("capture_kind", "vision_sweep"))
+                c02 = resolve_c02_target_metadata(tname, ckind)
+                if c02["is_deferred_tbd"]:
+                    continue
+
+                cam_id = "d455f" if cdir.name.endswith("_d455f") else "d405"
+                twin_name: str | None = None
+                twin_labeled = 0
+                if cdir.name.endswith("_d405"):
+                    cand = sdir / f"{cdir.name[:-5]}_d455f"
+                    if cand.is_dir():
+                        twin_name = cand.name
+                        twin_labeled = len(list((cand / "labels").glob("*.txt"))) if (cand / "labels").is_dir() else 0
+                elif cdir.name.endswith("_d455f"):
+                    cand = sdir / f"{cdir.name[:-6]}_d405"
+                    if cand.is_dir():
+                        twin_name = cand.name
+                        twin_labeled = len(list((cand / "labels").glob("*.txt"))) if (cand / "labels").is_dir() else 0
+
+                canon_cid = meta.get("canonical_class_id") if "canonical_class_id" in meta else c02["canonical_class_id"]
+                if lm is not None and "class_id" in lm:
+                    suggested_cid = int(lm["class_id"])
+                elif canon_cid is not None:
+                    suggested_cid = int(canon_cid)
+                elif tname in name_to_cid:
+                    suggested_cid = int(name_to_cid[tname])
+                elif tname == "toner_bay_insitu":
+                    suggested_cid = 4
+                elif tname == "printer_global_state":
+                    suggested_cid = 12
+                else:
+                    suggested_cid = 0
+
+                labeled_instances: list[dict[str, Any]] = []
+                if lm is not None:
+                    raw_insts = lm.get("instances") or [
+                        {"class_id": lm.get("class_id", suggested_cid), "class_name": lm.get("class_name", "")}
+                    ]
+                    labeled_instances = [
+                        {"class_id": int(inst["class_id"]), "class_name": str(inst.get("class_name", ""))}
+                        for inst in raw_insts
+                    ]
 
                 clips.append(
                     {
                         "split": split,
                         "clip_name": cdir.name,
+                        "camera_id": cam_id,
+                        "twin_clip_name": twin_name,
+                        "twin_labeled_count": twin_labeled,
                         "target_name": tname,
                         "target_state": str(meta.get("target_state", "")),
+                        "canonical_target_id": meta.get("canonical_target_id") or c02["canonical_target_id"],
+                        "canonical_class_id": canon_cid,
+                        "is_composite_scene": tname in ("toner_bay_insitu", "printer_global_state"),
+                        "composite_candidate_class_ids": c02["composite_candidate_class_ids"],
+                        "is_exception_scene": bool(c02.get("is_exception_scene", False)),
                         "suggested_class_id": int(suggested_cid),
                         "frame_count": len(rgb_files),
                         "labeled_count": len(label_files),
+                        "labeled_instances": labeled_instances,
                         "preview_count": len(prev_files),
                         "has_poses": (cdir / "poses.jsonl").is_file(),
                         "has_camera_info": (cdir / "camera_info.json").is_file(),
@@ -328,6 +443,18 @@ class DataConsoleService:
                     }
                 )
         return clips
+
+    def list_unlabeled_primary_clips(self) -> list[dict[str, Any]]:
+        """Return clips matching `:8091` Tab 3 default filter (`unlabeled_primary`: unlabeled `d405` sweeps, non-exception, non-retake)."""
+        return [
+            c
+            for c in self.list_extracted_clips()
+            if bool(c["has_poses"])
+            and c["qa_verdict"] != "retake"
+            and not bool(c["is_exception_scene"])
+            and int(c["labeled_count"]) == 0
+            and (c["camera_id"] == "d405" or not c["twin_clip_name"])
+        ]
 
     def _resolve_clip_dir(self, split: str, clip_name: str) -> Path:
         if split not in ("train", "val", "test"):
@@ -354,6 +481,8 @@ class DataConsoleService:
             class_name=class_name,
             clicked_k3_uv_px=k3_uv,
             ref_frame_stem=ref_frame,
+            append_instance=bool(body.get("append_instance", False)),
+            auto_propagate_twin=bool(body.get("auto_propagate_twin", True)),
         )
         prev_files = sorted((clip_dir / "preview").glob("*.png"))
         res["preview_rels"] = [str(fp.relative_to(self.data_root)) for fp in prev_files]
@@ -377,7 +506,7 @@ class DataConsoleService:
         clips = self.list_extracted_clips()
         split_stats: dict[str, dict[str, int]] = {
             s: {"clips": 0, "frames": 0, "labeled_clips": 0, "qa_approved": 0, "qa_retake": 0}
-            for s in ("train", "val", "test")
+            for s in ("train", "val", "test", "deferred_tbd")
         }
         for c in clips:
             st = split_stats[c["split"]]
@@ -389,6 +518,13 @@ class DataConsoleService:
                 st["qa_approved"] += 1
             elif c["qa_verdict"] == "retake":
                 st["qa_retake"] += 1
+
+        def_dir = self._extracted_root() / "deferred_tbd"
+        if def_dir.is_dir():
+            for cdir in sorted(def_dir.iterdir()):
+                if cdir.is_dir() and (cdir / "rgb").is_dir():
+                    split_stats["deferred_tbd"]["clips"] += 1
+                    split_stats["deferred_tbd"]["frames"] += len(list((cdir / "rgb").glob("*.png")))
 
         # Scale LCD 0~9 digit frequency matrix
         digit_counts: dict[str, int] = {d: 0 for d in "0123456789"}
@@ -454,6 +590,8 @@ class DataConsoleService:
 
         if job == "clean_vision":
             sid = body.get("session_id")
+            skip_existing_labeled = bool(body.get("skip_existing_labeled", True))
+            skip_if_extracted = bool(body.get("skip_if_extracted", sid is None))
             targets: list[Path] = []
             if sid:
                 cand = (self.staging_dir / str(sid)).resolve()
@@ -462,10 +600,29 @@ class DataConsoleService:
                 targets.append(cand)
             else:
                 for sdir, meta in self._scan_staging_metas():
-                    if str(meta.get("capture_kind", "vision_sweep")) == "vision_sweep":
+                    ckind = str(meta.get("capture_kind", "vision_sweep"))
+                    if ckind == "vision_sweep" or (ckind == "exception_scene" and (sdir / "poses.jsonl").is_file()):
                         targets.append(sdir)
-            results = [process_raw_vision_session(t, ready_root=ready_vision) for t in targets]
-            return {"ok": True, "job": job, "processed_count": len(results), "results": results}
+            results = [
+                process_raw_vision_session(
+                    t,
+                    ready_root=ready_vision,
+                    skip_existing_labeled=skip_existing_labeled,
+                    skip_if_extracted=skip_if_extracted,
+                )
+                for t in targets
+            ]
+            skipped_cnt = sum(1 for r in results if r.get("skipped_existing"))
+            extracted_cnt = len(results) - skipped_cnt
+            return {
+                "ok": True,
+                "job": job,
+                "processed_count": extracted_cnt,
+                "newly_extracted_count": extracted_cnt,
+                "skipped_existing_count": skipped_cnt,
+                "total_inspected_count": len(results),
+                "results": results,
+            }
 
         if job == "compile_vlm":
             vlm_dir = self.ready_dir / "03_vlm_sft_and_eval"
@@ -489,41 +646,25 @@ class DataConsoleService:
 
         if job == "export_golden_yolo":
             only_approved = bool(body.get("only_approved", False))
+            balance_rare = bool(body.get("balance_rare_classes", True))
             yolo_dir = self.ready_dir / "02_golden_vision_dataset_yolo"
-            class_names = {cid: str(info["name"]) for cid, info in sorted(self.get_k3_classes().items())}
-            exported_frames = exported_clips = 0
-            for clip in self.list_extracted_clips():
-                if int(clip["labeled_count"]) == 0 or clip["qa_verdict"] == "retake":
-                    continue
-                if only_approved and clip["qa_verdict"] != "approved":
-                    continue
-                split = clip["split"]
-                cdir = self._resolve_clip_dir(split, clip["clip_name"])
-                img_out = yolo_dir / "images" / split
-                lbl_out = yolo_dir / "labels" / split
-                img_out.mkdir(parents=True, exist_ok=True)
-                lbl_out.mkdir(parents=True, exist_ok=True)
-                clip_frames = 0
-                for lbl_fp in sorted((cdir / "labels").glob("*.txt")):
-                    rgb_fp = cdir / "rgb" / f"{lbl_fp.stem}.png"
-                    if not rgb_fp.is_file():
-                        continue
-                    flat_stem = f"{clip['clip_name']}__{lbl_fp.stem}"
-                    shutil.copy2(rgb_fp, img_out / f"{flat_stem}.png")
-                    shutil.copy2(lbl_fp, lbl_out / f"{flat_stem}.txt")
-                    clip_frames += 1
-                if clip_frames > 0:
-                    exported_clips += 1
-                    exported_frames += clip_frames
-            yaml_fp = export_yolo_data_yaml(yolo_dir, class_names, kpt_shape=(3, 3))
-            return {
-                "ok": True,
-                "job": job,
-                "only_approved": only_approved,
-                "exported_clips": exported_clips,
-                "exported_frames": exported_frames,
-                "data_yaml": str(yaml_fp),
-            }
+            res = export_balanced_golden_yolo_dataset(
+                ready_vision,
+                yolo_dir,
+                only_approved=only_approved,
+                balance_rare_classes=balance_rare,
+            )
+            return {"job": job, **res}
+
+        if job == "compile_state_cls":
+            cls_dir = self.ready_dir / "02b_state_classification_cls"
+            res = compile_state_classification_dataset(ready_vision, cls_dir)
+            return {"job": job, **res}
+
+        if job == "rebalance_splits":
+            reb = rebalance_extracted_splits_stratified(ready_vision)
+            handoff = build_dataset_handoff_manifest(self.data_root)
+            return {"ok": True, "job": job, "rebalance": reb, "split_totals": handoff["split_totals"]}
 
         if job == "compile_subskill":
             sid = str(body["session_id"])

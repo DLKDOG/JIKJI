@@ -17,9 +17,24 @@ ONTOLOGY_YAML_PATH: Path = CONFIG_DIR / "workcell_ontology.yaml"
 
 
 @dataclass(frozen=True)
+class K3ConstitutionSpec:
+    """Constitutional `K=3` Part-Intrinsic Geometric Invariants (`ADR-009` / `C02 Section 6`)."""
+
+    kpt_shape: tuple[int, int] = (3, 3)
+    fliplr: float = 0.0
+    flipud: float = 0.0
+    flip_idx: tuple[int, ...] = ()
+    coord_space: str = "raw_unrotated_1280x720"
+    handedness_rule: str = "physical_part_frontal_left_kp1_right_kp2"
+    motion_decoupling_rule: str = "part_intrinsic_frame_pre_contact_latch_only"
+    allowed_geometry_modes: tuple[str, ...] = ("origin_and_lr_axis", "platter_and_lcd_roi")
+
+
+@dataclass(frozen=True)
 class CanonicalPartSpec:
     class_id: int
     canonical_id: str
+    k3_geometry_mode: str
     affordance_type: str
     subskill_ids: tuple[str, ...]
     toner_slot: str | None
@@ -59,6 +74,7 @@ class WorkcellOntology:
     forbidden_rules: tuple[ForbiddenOrDeferredRule, ...]
     deferred_rules: tuple[ForbiddenOrDeferredRule, ...]
     manual_led_lcd_digest: tuple[str, ...]
+    k3_constitution: K3ConstitutionSpec = K3ConstitutionSpec()
 
     @property
     def canonical_target_ids(self) -> tuple[str, ...]:
@@ -83,9 +99,9 @@ class WorkcellOntology:
 
     def resolve_subskill_part(self, subskill_id: str, toner_slot: str | None = None) -> CanonicalPartSpec:
         slot_norm = (toner_slot or "K").strip().upper()
-        if subskill_id == "3-B":
+        if subskill_id in ("3-B", "3-B1", "3-B2"):
             return self.parts_by_id[f"toner_cartridge_{slot_norm}"]
-        if subskill_id == "3-D":
+        if subskill_id in ("3-D", "3-D1", "3-D2"):
             return self.parts_by_id[f"toner_slot_{slot_norm}"]
         for part in self.parts_by_class_id.values():
             if subskill_id in part.subskill_ids:
@@ -101,14 +117,35 @@ def load_workcell_ontology(ontology_path: Path | None = None) -> WorkcellOntolog
     td = raw["target_device"]
     tw = raw["toner_weighing_policy"]
 
+    k3_raw = raw.get("k3_constitution") or {}
+    kpt_raw = k3_raw.get("kpt_shape", [3, 3])
+    k3_const = K3ConstitutionSpec(
+        kpt_shape=(int(kpt_raw[0]), int(kpt_raw[1])),
+        fliplr=float(k3_raw.get("fliplr", 0.0)),
+        flipud=float(k3_raw.get("flipud", 0.0)),
+        flip_idx=tuple(int(i) for i in k3_raw.get("flip_idx", [])),
+        coord_space=str(k3_raw.get("coord_space", "raw_unrotated_1280x720")),
+        handedness_rule=str(k3_raw.get("handedness_rule", "physical_part_frontal_left_kp1_right_kp2")),
+        motion_decoupling_rule=str(
+            k3_raw.get("motion_decoupling_rule", "part_intrinsic_frame_pre_contact_latch_only")
+        ),
+        allowed_geometry_modes=tuple(
+            str(m) for m in k3_raw.get("allowed_geometry_modes", ("origin_and_lr_axis", "platter_and_lcd_roi"))
+        ),
+    )
+
     parts_by_cid: dict[int, CanonicalPartSpec] = {}
     parts_by_name: dict[str, CanonicalPartSpec] = {}
     for item in raw["canonical_parts"]:
         b = item["nominal_bbox_1000"]
         p = item["nominal_point_1000"]
+        gmode = str(item.get("k3_geometry_mode", "origin_and_lr_axis"))
+        if gmode not in k3_const.allowed_geometry_modes:
+            raise ValueError(f"Invalid k3_geometry_mode={gmode!r} for {item['canonical_id']}")
         spec = CanonicalPartSpec(
             class_id=int(item["class_id"]),
             canonical_id=str(item["canonical_id"]),
+            k3_geometry_mode=gmode,
             affordance_type=str(item["affordance_type"]),
             subskill_ids=tuple(str(s) for s in item.get("subskill_ids", [])),
             toner_slot=str(item["toner_slot"]) if item.get("toner_slot") else None,
@@ -160,6 +197,7 @@ def load_workcell_ontology(ontology_path: Path | None = None) -> WorkcellOntolog
         forbidden_rules=forbidden_rules,
         deferred_rules=deferred_rules,
         manual_led_lcd_digest=tuple(str(line) for line in raw.get("manual_led_lcd_digest", [])),
+        k3_constitution=k3_const,
     )
 
 

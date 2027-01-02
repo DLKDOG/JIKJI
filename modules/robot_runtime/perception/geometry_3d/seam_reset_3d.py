@@ -1,12 +1,13 @@
-"""3D Geometry Engine: Hand-Eye back-projection, Level 3 3-Layer Guarded Grounding, `ANCHOR_RESET`, white paper plane fit & 3D occupancy."""
+"""3D Geometry Engine: Hand-Eye back-projection, Level 3 3-Layer Guarded Grounding, `K=3` 6DoF Part Frame, `ANCHOR_RESET`, white paper plane fit & 3D occupancy."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Sequence
 import numpy as np
 
+from modules.common.contracts.ontology import load_workcell_ontology
 from modules.common.contracts.tier1_schemas import AffordanceType, SceneSafetyStatus, VisualGrounding2D
-from modules.common.math3d.seam_delta import compute_seam_delta_6d, compute_z_stack_mm
+from modules.common.math3d.seam_delta import build_part_se3_from_k3_and_normal, compute_seam_delta_6d, compute_z_stack_mm
 
 
 @dataclass(frozen=True)
@@ -18,7 +19,7 @@ class AnchorResetResult:
 
 @dataclass(frozen=True)
 class Guarded3DGroundingResult:
-    """Result of projecting `[0, 1000]` 2D visual grounding into Base 3D `[x, y, z]` [m] (`ADR-007 Gate 2`)."""
+    """Result of projecting `[0, 1000]` 2D visual grounding (+ optional `K=3`) into Base 3D `[x, y, z]` & `T_base_part` (`ADR-007` / `ADR-009`)."""
 
     status: str  # "OK" | "REJECT_OUT_OF_ENVELOPE" | "REJECT_NO_VALID_DEPTH"
     point_cam_m: np.ndarray | None
@@ -28,6 +29,9 @@ class Guarded3DGroundingResult:
     anchor_distance_mm: float | None
     pixel_uv: tuple[float, float]
     bbox_xyxy_px: tuple[int, int, int, int]
+    k3_points_base_m: tuple[tuple[float, float, float] | None, ...] = ()
+    part_frame_base_se3: np.ndarray | None = None
+    k3_geometry_mode: str = "point_only"
 
 
 def backproject_pixel_to_camera_m(u_px: float, v_px: float, depth_m: float, k_3x3: np.ndarray) -> np.ndarray:
@@ -119,7 +123,6 @@ def _collect_bbox_border_3d_points_cam_m(
     if xs.size == 0:
         return np.empty((0, 3), dtype=np.float64)
 
-    # Subsample up to 128 perimeter points for fast deterministic SVD
     step = max(1, int(xs.size // 128))
     xs_s = xs[::step]
     ys_s = ys[::step]
@@ -213,6 +216,88 @@ def project_grounded_2d_to_3d_guarded(
         anchor_distance_mm=anchor_dist_mm,
         pixel_uv=(u_px, v_px),
         bbox_xyxy_px=bbox_px,
+    )
+
+
+def project_k3_keypoints_to_part_frame_guarded(
+    grounding_2d: VisualGrounding2D,
+    keypoints_xy_px: Sequence[Sequence[float]],
+    depth_mm: np.ndarray,
+    k_3x3: np.ndarray,
+    t_base_cam: np.ndarray,
+    *,
+    target_label: str | None = None,
+    approach_normal_base: Sequence[float] | None = None,
+    expected_anchor_xyz_m: Sequence[float] | None = None,
+    anchor_envelope_radius_m: float = 0.030,
+    patch_radius_px: int = 3,
+    foreground_quantile: float = 0.30,
+) -> Guarded3DGroundingResult:
+    """Deproject full `K=3` `(kp0, kp1, kp2)` in raw unrotated pixels into 6DoF `T_base_part` (`ADR-009` Q4/Q8)."""
+    base_res = project_grounded_2d_to_3d_guarded(
+        grounding_2d,
+        depth_mm,
+        k_3x3,
+        t_base_cam,
+        expected_anchor_xyz_m=expected_anchor_xyz_m,
+        anchor_envelope_radius_m=anchor_envelope_radius_m,
+        patch_radius_px=patch_radius_px,
+        foreground_quantile=foreground_quantile,
+    )
+    if base_res.status != "OK" or base_res.point_base_m is None or len(keypoints_xy_px) < 3:
+        return base_res
+
+    ont = load_workcell_ontology()
+    lbl = (target_label or grounding_2d.target_label or "").strip()
+    part_spec = ont.parts_by_id.get(lbl)
+    gmode = part_spec.k3_geometry_mode if part_spec is not None else "origin_and_lr_axis"
+
+    arr = np.asarray(depth_mm)
+    k = np.asarray(k_3x3, dtype=np.float64).reshape(3, 3)
+    t_bc = np.asarray(t_base_cam, dtype=np.float64).reshape(4, 4)
+
+    kp0_base = np.asarray(base_res.point_base_m, dtype=np.float64).reshape(3)
+    aux_pts_base: list[np.ndarray | None] = []
+    for idx in (1, 2):
+        u_i, v_i = float(keypoints_xy_px[idx][0]), float(keypoints_xy_px[idx][1])
+        z_i = sample_foreground_quantile_depth_m(
+            arr,
+            u_i,
+            v_i,
+            patch_radius_px=patch_radius_px,
+            quantile=foreground_quantile,
+        )
+        if z_i is None and base_res.depth_source == "white_paper_svd_plane" and base_res.sampled_depth_m is not None:
+            z_i = float(base_res.sampled_depth_m)
+        if z_i is None:
+            aux_pts_base.append(None)
+        else:
+            p_cam_i = backproject_pixel_to_camera_m(u_i, v_i, z_i, k)
+            p_base_i = (t_bc @ np.array([p_cam_i[0], p_cam_i[1], p_cam_i[2], 1.0], dtype=np.float64))[:3]
+            aux_pts_base.append(p_base_i)
+
+    normal_vec = (
+        np.asarray(approach_normal_base, dtype=np.float64).reshape(3)
+        if approach_normal_base is not None
+        else t_bc[:3, 2]
+    )
+    t_base_part = build_part_se3_from_k3_and_normal(
+        kp0_base,
+        aux_pts_base[0],
+        aux_pts_base[1],
+        approach_normal_base=normal_vec,
+        k3_geometry_mode=gmode,
+    )
+    k3_tuple: tuple[tuple[float, float, float] | None, ...] = (
+        (float(kp0_base[0]), float(kp0_base[1]), float(kp0_base[2])),
+        (float(aux_pts_base[0][0]), float(aux_pts_base[0][1]), float(aux_pts_base[0][2])) if aux_pts_base[0] is not None else None,
+        (float(aux_pts_base[1][0]), float(aux_pts_base[1][1]), float(aux_pts_base[1][2])) if aux_pts_base[1] is not None else None,
+    )
+    return replace(
+        base_res,
+        k3_points_base_m=k3_tuple,
+        part_frame_base_se3=t_base_part,
+        k3_geometry_mode=gmode,
     )
 
 

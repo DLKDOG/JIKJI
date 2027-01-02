@@ -18,12 +18,18 @@ class KeypointAnnotation:
 
 
 def validate_no_horizontal_flip(augment_cfg: dict[str, Any]) -> None:
-    """Enforce `fliplr == 0.0` so asymmetric K/C/M/Y toner slots and Zone_C controls never invert."""
+    """Enforce `fliplr == 0.0` and `flipud == 0.0` (`ADR-009` / `C02` K=3 Constitution)."""
     fliplr = float(augment_cfg.get("fliplr", 0.0))
+    flipud = float(augment_cfg.get("flipud", 0.0))
     if fliplr != 0.0:
         raise ValueError(
             f"Asymmetric workcell invariant violated: fliplr={fliplr} MUST be 0.0 "
-            "to preserve K/C/M/Y slot order and MFP control panel handedness."
+            "to preserve Y/M/C/K slot order and MFP control panel handedness."
+        )
+    if flipud != 0.0:
+        raise ValueError(
+            f"Vertical orientation invariant violated: flipud={flipud} MUST be 0.0 "
+            "to preserve 180-deg D405 vs upright D455f optical coordinate space."
         )
 
 

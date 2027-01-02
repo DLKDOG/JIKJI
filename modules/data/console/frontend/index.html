@@ -97,7 +97,8 @@
           <div class="row">
             <label>트랙 필터:
               <select id="planFilterSelect">
-                <option value="ALL">전체 (Plan 01 ~ 05)</option>
+                <option value="ALL">전체 (Plan 01 ~ 06)</option>
+                <option value="Plan 06">Plan 06 (2차 핀포인트 보강 · 20세션)</option>
                 <option value="Plan 01">Plan 01 (기구 저항력)</option>
                 <option value="Plan 02">Plan 02 (단품 5종 스윕)</option>
                 <option value="Plan 03">Plan 03 (복합기 인시투·빈슬롯)</option>
@@ -159,28 +160,61 @@
       <div class="grid-2">
         <div class="card">
           <div class="row" style="margin-bottom:8px;">
+            <label>클립 필터:
+              <select id="clipFilterSelect">
+                <option value="unlabeled_primary">미라벨 대표 클립 (d405 우선 · 트윈 자동전파)</option>
+                <option value="composite_scenes">복합 인시투 씬 (toner_bay / printer_global 다중 부품)</option>
+                <option value="unlabeled_all">미라벨 전체 (d405 + d455f)</option>
+                <option value="labeled_only">라벨 완료 클립 검수 (preview 확인)</option>
+                <option value="all">전체 클립 보기</option>
+              </select>
+            </label>
+            <span class="pill ok" id="clipFilterCountBadge">클립: 0개</span>
+            <div class="row">
+              <button class="btn" id="prevClipBtn">◀ 이전</button>
+              <button class="btn btn-primary" id="nextClipBtn">다음 클립 ⏭</button>
+            </div>
+          </div>
+
+          <div class="row" style="margin-bottom:8px;">
             <label>정제 클립 선택:
-              <select id="clipSelect" style="min-width:250px;"></select>
+              <select id="clipSelect" style="min-width:260px;"></select>
             </label>
             <label>기준 프레임:
               <select id="refFrameSelect"></select>
             </label>
-            <label>클래스 (`K=3`):
+            <label>표준 클래스 (`C02 0..15`):
               <select id="k3ClassSelect"></select>
             </label>
           </div>
 
+          <div class="row" style="margin-bottom:8px; padding:7px 10px; border-radius:6px; background:#0d1117; border:1px solid var(--border);">
+            <label style="cursor:pointer; display:flex; align-items:center; gap:5px;">
+              <input type="checkbox" id="autoTwinChk" checked />
+              <strong>트윈 카메라(`D405 ↔ D455f`) 자동 3D 전파</strong>
+              <span style="color:var(--muted);">(1번 클릭으로 양쪽 카메라 동시 라벨링)</span>
+            </label>
+            <label style="cursor:pointer; display:flex; align-items:center; gap:5px;">
+              <input type="checkbox" id="appendInstChk" />
+              <strong>복합 씬 다중 부품 누적(`append`) 모드</strong>
+            </label>
+          </div>
+
+          <div id="k3ContextBanner" style="margin-bottom:8px; padding:7px 10px; border-radius:6px; border:1px solid var(--amber); background:#1c1911; color:#e3b341; font-size:12px;"></div>
+          <div id="savedInstancesRow" style="margin-bottom:8px; font-size:12px; color:var(--muted); display:none;"></div>
+
           <div class="kp-guide">
-            <div class="kp-box" style="border-color:#f85149;"><strong style="color:#ff7b72;">1번째 클릭 · kp0 (빨강)</strong><div id="kp0Desc">-</div></div>
-            <div class="kp-box" style="border-color:#2ea043;"><strong style="color:#56d364;">2번째 클릭 · kp1 (초록)</strong><div id="kp1Desc">-</div></div>
-            <div class="kp-box" style="border-color:#2f81f7;"><strong style="color:#79c0ff;">3번째 클릭 · kp2 (파랑)</strong><div id="kp2Desc">-</div></div>
+            <div class="kp-box" style="border-color:#f85149;"><strong style="color:#ff7b72;">1번째 클릭 · kp0 (빨강 · 부품 원점)</strong><div id="kp0Desc">-</div></div>
+            <div class="kp-box" style="border-color:#2ea043;"><strong style="color:#56d364;">2번째 클릭 · kp1 (초록 · 물리적 좌측)</strong><div id="kp1Desc">-</div></div>
+            <div class="kp-box" style="border-color:#2f81f7;"><strong style="color:#79c0ff;">3번째 클릭 · kp2 (파랑 · 물리적 우측)</strong><div id="kp2Desc">-</div></div>
           </div>
 
           <canvas id="k3Canvas" width="640" height="420"></canvas>
 
           <div class="row" style="margin-top:10px;">
-            <span id="clickedCoordsText" style="color:var(--muted);">이미지 위에서 kp0 → kp1 → kp2 순서로 3점을 클릭하세요.</span>
+            <span id="clickedCoordsText" style="color:var(--muted);">이미지 위에서 kp0 → kp1 → kp2 순서로 3점을 클릭하세요 (우클릭: 마지막 점 취소).</span>
             <div class="row">
+              <button class="btn" id="undoClickBtn">↩ 점 1개 취소</button>
               <button class="btn" id="resetClicksBtn">점 초기화</button>
               <button class="btn btn-primary" id="runK3ProjectBtn" disabled>⚡ 3D 자동 투영 & Preview 생성</button>
             </div>
@@ -218,8 +252,11 @@
 
         <div class="card">
           <div class="row">
-            <strong>[축 1] 비전 클립 단위 분할(`80/10/10`) & 검수 현황</strong>
-            <button class="btn btn-primary" id="exportGoldenYoloBtn">❷ YOLO-Pose Golden 패키징 (fliplr=0.0)</button>
+            <strong>[축 1] 비전 층화 분할(`C02 0..15`) & 상태 분류기 현황</strong>
+            <div class="row">
+              <button class="btn" id="compileStateClsBtn">상태 분류(YOLO11n-cls) 빌드</button>
+              <button class="btn btn-primary" id="exportGoldenYoloBtn">❷ YOLO11s-pose Golden 패키징 (fliplr=0.0)</button>
+            </div>
           </div>
           <table style="margin-top:8px;">
             <thead><tr><th>Split</th><th>클립 수</th><th>총 프레임</th><th>라벨 완료</th><th>검수 합격</th><th>재촬영 표시</th></tr></thead>
@@ -240,7 +277,7 @@
 
   <script>
     const state = {
-      plan: null, pendant: null, staging: [], clips: [], health: null,
+      plan: null, pendant: null, staging: [], stagingLoaded: false, clips: [], filteredClipIndices: [], health: null,
       clickedPts: [], activeImg: null, imgNaturalW: 640, imgNaturalH: 480,
     };
     const el = (id) => document.getElementById(id);
@@ -265,12 +302,22 @@
       return r.json();
     }
 
+    async function ensureStagingLoaded(force = false) {
+      if (state.stagingLoaded && !force) return;
+      el('stagingTableBody').innerHTML = '<tr><td colspan="6" style="color:var(--muted);">00_local_staging/ 세션 품질 지표를 불러오는 중...</td></tr>';
+      const res = await apiGet('/api/staging');
+      state.staging = res.sessions || [];
+      state.stagingLoaded = true;
+      renderStaging();
+    }
+
     document.querySelectorAll('.tab-btn').forEach((b) => {
       b.onclick = () => {
         document.querySelectorAll('.tab-btn').forEach((x) => x.classList.remove('active'));
         document.querySelectorAll('.panel').forEach((p) => p.classList.remove('active'));
         b.classList.add('active');
         el(b.dataset.tab).classList.add('active');
+        if (b.dataset.tab === 'tabStaging') ensureStagingLoaded();
       };
     });
 
@@ -298,38 +345,58 @@
 
     function renderPlan() {
       if (!state.plan) return;
-      el('overallProgTitle').textContent =
-        `전체 수집 진행률: ${state.plan.overall_pct}% (${state.plan.total_collected_capped} / ${state.plan.total_quota})`;
-      const nxt = state.plan.next_recommended;
-      el('nextShotHint').textContent = nxt
-        ? `다음 권장 항목: [${nxt.plan}] ${nxt.title} (${nxt.target_name})`
-        : '모든 목표 수량(Quota) 달성 완료!';
-
       const filter = el('planFilterSelect').value;
+      const allItems = state.plan.shot_items || [];
+      const visibleItems = filter === 'ALL' ? allItems : allItems.filter((it) => it.plan === filter);
+
+      if (filter === 'ALL') {
+        el('overallProgTitle').textContent =
+          `전체 수집 진행률: ${state.plan.overall_pct}% (${state.plan.total_collected_capped} / ${state.plan.total_quota})`;
+        const nxt = state.plan.next_recommended;
+        el('nextShotHint').textContent = nxt
+          ? `다음 권장 항목: [${nxt.plan}] ${nxt.title} (${nxt.target_name})`
+          : '모든 목표 수량(Quota) 달성 완료!';
+      } else {
+        const subQuota = visibleItems.reduce((acc, it) => acc + Number(it.quota || 0), 0);
+        const subColl = visibleItems.reduce((acc, it) => acc + Math.min(Number(it.collected || 0), Number(it.quota || 0)), 0);
+        const subPct = subQuota > 0 ? ((subColl / subQuota) * 100).toFixed(1) : '0.0';
+        const subNext = visibleItems.find((it) => !it.completed);
+        el('overallProgTitle').textContent =
+          `[${filter}] 트랙 진행률: ${subPct}% (${subColl} / ${subQuota} 세션)`;
+        el('nextShotHint').textContent = subNext
+          ? `다음 권장 항목: [${subNext.id}] ${subNext.title} (${subNext.zone_id} · ${subNext.target_name})`
+          : `[${filter}] 모든 목표 수량(${subQuota}세션) 달성 완료!`;
+      }
+
       const tbody = el('shotTableBody');
       tbody.innerHTML = '';
-      (state.plan.shot_items || []).forEach((it) => {
-        if (filter !== 'ALL' && it.plan !== filter) return;
+      visibleItems.forEach((it) => {
         const tr = document.createElement('tr');
         const stateId = `st_${it.id}`;
         const gtId = `gt_${it.id}`;
-        const gtInput = it.capture_kind === 'scale_lcd_burst'
-          ? `<input type="number" id="${gtId}" step="0.1" placeholder="저울 gt_g (예: 462.8)" style="width:130px; margin-right:4px;" />`
+        const needsGt = it.capture_kind === 'scale_lcd_burst' || String(it.target_state || '').includes('digit_6');
+        const gtInput = needsGt
+          ? `<input type="number" id="${gtId}" step="0.1" placeholder="저울 gt_g (예: 426.3)" style="width:135px; margin-right:4px;" />`
           : '';
         tr.innerHTML = `
           <td><span class="pill">${it.plan}</span></td>
           <td><strong>${it.title}</strong></td>
-          <td style="color:var(--muted);">${it.zone_id} · <code>${it.target_name}</code> · ${it.capture_kind}</td>
+          <td style="color:var(--muted);">${it.zone_id} · <code>${it.target_name}</code> · ${it.capture_kind} · <code>${it.camera_scope || 'ALL'}</code></td>
           <td>
             <div class="prog-bar"><div class="prog-fill" style="width:${it.progress_pct}%;"></div></div>
             <strong>${it.collected}</strong> / ${it.quota}
           </td>
-          <td>${gtInput}<input type="text" id="${stateId}" value="${it.target_state || ''}" style="width:125px;" /></td>
+          <td>${gtInput}<input type="text" id="${stateId}" value="${it.target_state || ''}" style="width:170px;" /></td>
           <td><button class="btn btn-primary" data-id="${it.id}">▶ :8090 세션 준비</button></td>
         `;
         tr.querySelector('button').onclick = async () => {
           const gtEl = document.getElementById(gtId);
           const stEl = document.getElementById(stateId);
+          if (it.capture_kind === 'scale_lcd_burst' && (!gtEl || gtEl.value.trim() === '')) {
+            showToast('저울 LCD 버스트 촬영 전 반드시 실제 저울 표시 중량(gt_weight_g, 소수점 첫째 자리)을 입력해 주세요!', true);
+            if (gtEl) gtEl.focus();
+            return;
+          }
           const res = await apiPost('/api/pendant/prepare_session', {
             capture_kind: it.capture_kind,
             camera_scope: it.camera_scope || 'ALL',
@@ -385,13 +452,16 @@
           <td class="act-cell"></td>
         `;
         const actCell = tr.querySelector('.act-cell');
-        if (s.capture_kind === 'vision_sweep') {
+        if (s.capture_kind === 'vision_sweep' || (s.capture_kind === 'exception_scene' && s.pose_count > 0)) {
           const b = document.createElement('button');
           b.className = 'btn btn-primary';
           b.textContent = '❶ 비전 세척·분할';
           b.onclick = async () => {
             const r = await apiPost('/api/processors/run', { job: 'clean_vision', session_id: s.session_id });
-            showToast(r.ok ? `세척·분할 완료 (${s.session_id})` : r.error, !r.ok);
+            const msg = r.ok
+              ? (r.skipped_existing_count ? `기존 라벨 보호 스킵 (${s.session_id})` : `세척·분할 완료 (${s.session_id})`)
+              : r.error;
+            showToast(msg, !r.ok);
             await refreshAll();
           };
           actCell.appendChild(b);
@@ -421,28 +491,81 @@
     }
 
     // Tab 3: K=3 Canvas Labeler
-    function populateK3Selectors() {
+    function clipMatchesFilter(c, mode) {
+      if (mode === 'all') return true;
+      if (!c.has_poses || c.qa_verdict === 'retake') return false;
+      if (mode === 'labeled_only') return c.labeled_count > 0;
+      if (mode === 'composite_scenes') return Boolean(c.is_composite_scene) && (c.camera_id === 'd405' || !c.twin_clip_name);
+      if (c.is_exception_scene) return false;
+      if (mode === 'unlabeled_all') return c.labeled_count === 0;
+      // default `unlabeled_primary`: unlabeled `d405` (or `d455f` only if no `d405` twin exists)
+      return c.labeled_count === 0 && (c.camera_id === 'd405' || !c.twin_clip_name);
+    }
+
+    function populateK3Selectors(preserveClipName = null) {
       const cSel = el('k3ClassSelect');
       if (!cSel.options.length && state.plan?.k3_classes) {
         Object.entries(state.plan.k3_classes).forEach(([cid, info]) => {
           const o = document.createElement('option');
-          o.value = cid; o.textContent = `[${cid}] ${info.name}`;
+          const koSuffix = info.manual_name_ko ? ` (${info.manual_name_ko})` : '';
+          o.value = cid; o.textContent = `[${cid}] ${info.name}${koSuffix}`;
           cSel.appendChild(o);
         });
       }
-      updateKpGuideText();
 
+      const filterMode = el('clipFilterSelect').value || 'unlabeled_primary';
       const clipSel = el('clipSelect');
-      const prevVal = clipSel.value;
+      const currentClip = getActiveClip();
+      const targetKey = preserveClipName || (currentClip ? `${currentClip.split}/${currentClip.clip_name}` : null);
+
       clipSel.innerHTML = '';
+      state.filteredClipIndices = [];
       state.clips.forEach((c, idx) => {
+        if (!clipMatchesFilter(c, filterMode)) return;
+        state.filteredClipIndices.push(idx);
         const o = document.createElement('option');
         o.value = String(idx);
-        o.textContent = `[${c.split}] ${c.clip_name} (${c.labeled_count}/${c.frame_count} labeled · ${c.qa_verdict})`;
+        const twinTag = c.twin_clip_name ? (c.twin_labeled_count > 0 ? ' · twin✓' : ' · twin대기') : '';
+        o.textContent = `[${c.split}] ${c.clip_name} (${c.labeled_count}/${c.frame_count}${twinTag} · ${c.qa_verdict})`;
         clipSel.appendChild(o);
       });
-      if (prevVal && Number(prevVal) < state.clips.length) clipSel.value = prevVal;
+
+      el('clipFilterCountBadge').textContent = `대상 클립: ${state.filteredClipIndices.length}개`;
+      if (targetKey) {
+        const matchIdx = state.clips.findIndex((c) => `${c.split}/${c.clip_name}` === targetKey);
+        if (matchIdx >= 0 && Array.from(clipSel.options).some((o) => Number(o.value) === matchIdx)) {
+          clipSel.value = String(matchIdx);
+        }
+      }
       loadSelectedClipIntoCanvas();
+    }
+
+    function updateContextBanner() {
+      const clip = getActiveClip();
+      const cid = Number(el('k3ClassSelect').value || 0);
+      const info = state.plan?.k3_classes?.[String(cid)];
+      const banner = el('k3ContextBanner');
+      if (!clip) {
+        banner.style.display = 'none';
+        return;
+      }
+      banner.style.display = 'block';
+      const msgs = [];
+      if (clip.camera_id === 'd405') {
+        msgs.push('⚠ D405(180° 상하역전 장착) 원본 무회전 좌표계 필수: 좌측 검은 그리퍼 제외 우측 시야창에서 클릭하되, kp1=부품 실제 물리적 좌측 / kp2=실제 물리적 우측(예: 토너 흰색 기어 탭) 기준 엄수!');
+      } else {
+        msgs.push('ℹ D455f(정방향 0° 손목 카메라): 트윈 자동전파 사용 시 D405만 클릭하면 D455f는 수동 클릭 없이 자동 생성됩니다.');
+      }
+      if (cid === 8 || info?.k3_geometry_mode === 'platter_and_lcd_roi') {
+        msgs.push('⚖ [8] 전자저울 특수 규약: kp0=은색 짐판 중심, kp1=정방향 숫자 기준 파란색 LCD 좌상단, kp2=파란색 LCD 우하단 (회전축 미사용 · vLLM 전송 시 180° 자동 정립)');
+      }
+      if (clip.target_name === 'paper_sheet') {
+        msgs.push('📄 paper_sheet 단품 스윕 → C02 표준 [15] output_bin_paper 클래스로 자동 통합 매핑됨.');
+      }
+      if (clip.is_composite_scene) {
+        msgs.push(`🧩 복합 인시투 씬(${clip.target_name}): 첫 부품 투영 후 [복합 씬 다중 부품 누적(append) 모드]를 켜면 한 클립에 여러 클래스(예: 슬롯 4~7, 앞덮개 12 등)를 겹쳐 저장할 수 있습니다.`);
+      }
+      banner.textContent = msgs.join('  ｜  ');
     }
 
     function updateKpGuideText() {
@@ -451,11 +574,13 @@
       el('kp0Desc').textContent = info ? info.kp0 : '-';
       el('kp1Desc').textContent = info ? info.kp1 : '-';
       el('kp2Desc').textContent = info ? info.kp2 : '-';
+      updateContextBanner();
     }
 
     function getActiveClip() {
-      const idx = Number(el('clipSelect').value || 0);
-      return state.clips[idx] || null;
+      const val = el('clipSelect').value;
+      if (val === '' || val == null) return null;
+      return state.clips[Number(val)] || null;
     }
 
     function loadSelectedClipIntoCanvas() {
@@ -468,20 +593,37 @@
       if (!clip) {
         const ctx = el('k3Canvas').getContext('2d');
         ctx.clearRect(0, 0, el('k3Canvas').width, el('k3Canvas').height);
-        el('previewGallery').innerHTML = '<div style="color:var(--muted);">세척된 비전 클립이 아직 없습니다 (Tab 2에서 비전 세척을 먼저 실행하세요).</div>';
+        el('k3ContextBanner').style.display = 'none';
+        el('savedInstancesRow').style.display = 'none';
+        el('previewGallery').innerHTML = '<div style="color:var(--muted);">현재 필터에 해당하는 클립이 없습니다 (상단 클립 필터를 변경해 보세요).</div>';
         return;
       }
 
-      el('k3ClassSelect').value = String(clip.suggested_class_id || 0);
+      el('k3ClassSelect').value = String(clip.suggested_class_id ?? 0);
+      if (clip.is_composite_scene && (clip.labeled_instances || []).length > 0) {
+        el('appendInstChk').checked = true;
+      } else if (!clip.is_composite_scene) {
+        el('appendInstChk').checked = false;
+      }
       updateKpGuideText();
       el('clipVerdictBadge').textContent = `verdict: ${clip.qa_verdict}`;
+
+      const instRow = el('savedInstancesRow');
+      if (clip.labeled_instances && clip.labeled_instances.length > 0) {
+        instRow.style.display = 'block';
+        instRow.innerHTML = '저장된 부품 라벨: ' + clip.labeled_instances
+          .map((it) => `<span class="pill ok" style="margin-right:4px;">[${it.class_id}] ${it.class_name}</span>`)
+          .join('');
+      } else {
+        instRow.style.display = 'none';
+      }
 
       clip.frames.forEach((stem, i) => {
         const o = document.createElement('option');
         o.value = String(i); o.textContent = stem;
         rfSel.appendChild(o);
       });
-      if (clip.landmarks_3d?.clicked_k3_uv_px) {
+      if (clip.landmarks_3d?.clicked_k3_uv_px && !clip.is_composite_scene) {
         state.clickedPts = clip.landmarks_3d.clicked_k3_uv_px.map((p) => [p[0], p[1]]);
         updateClickedStatus();
       }
@@ -597,20 +739,47 @@
       state.plan = data.plan;
       state.pendant = data.pendant;
       state.staging = data.staging || [];
+      state.stagingLoaded = false;
       state.clips = data.clips || [];
       state.health = data.health;
       renderHeader();
       renderPlan();
       renderStaging();
+      if (el('tabStaging').classList.contains('active')) {
+        await ensureStagingLoaded(true);
+      }
       populateK3Selectors();
       renderHealth();
     }
 
+    el('k3Canvas').addEventListener('contextmenu', (ev) => {
+      ev.preventDefault();
+      if (state.clickedPts.length > 0) {
+        state.clickedPts.pop();
+        redrawK3Canvas();
+        updateClickedStatus();
+      }
+    });
+
+    function stepClipSelection(delta) {
+      const sel = el('clipSelect');
+      if (!sel.options.length) return;
+      const nextIdx = Math.max(0, Math.min(sel.options.length - 1, sel.selectedIndex + delta));
+      sel.selectedIndex = nextIdx;
+      loadSelectedClipIntoCanvas();
+    }
+
     el('refreshAllBtn').onclick = refreshAll;
     el('planFilterSelect').onchange = renderPlan;
+    el('clipFilterSelect').onchange = () => populateK3Selectors();
+    el('prevClipBtn').onclick = () => stepClipSelection(-1);
+    el('nextClipBtn').onclick = () => stepClipSelection(1);
     el('k3ClassSelect').onchange = updateKpGuideText;
     el('clipSelect').onchange = loadSelectedClipIntoCanvas;
     el('refFrameSelect').onchange = () => { state.clickedPts = []; updateClickedStatus(); loadReferenceFrameImage(); };
+    el('undoClickBtn').onclick = () => {
+      if (state.clickedPts.length > 0) { state.clickedPts.pop(); redrawK3Canvas(); updateClickedStatus(); }
+    };
     el('resetClicksBtn').onclick = () => { state.clickedPts = []; redrawK3Canvas(); updateClickedStatus(); };
 
     el('stopPendantSessBtn').onclick = async () => {
@@ -621,20 +790,34 @@
 
     el('cleanAllVisionBtn').onclick = async () => {
       const r = await apiPost('/api/processors/run', { job: 'clean_vision' });
-      showToast(r.ok ? `비전 세션 ${r.processed_count}건 일괄 세척·분할 완료!` : r.error, !r.ok);
+      showToast(
+        r.ok
+          ? `증분 비전 세척 완료: 신규 ${r.newly_extracted_count ?? r.processed_count}건 추출 · 기존 라벨/추출본 ${r.skipped_existing_count ?? 0}건 보호 스킵!`
+          : r.error,
+        !r.ok
+      );
       await refreshAll();
     };
 
     el('compileVlmBtn').onclick = async () => {
       const r = await apiPost('/api/processors/run', { job: 'compile_vlm' });
-      showToast(r.ok ? '저울 CSV 및 Qwen3-VL SFT JSONL 빌드 완료!' : (r.error || 'SFT 빌드 오류'), !r.ok);
+      showToast(r.ok ? '저울 CSV 및 Qwen3-VL Guided-JSON SFT 빌드 완료!' : (r.error || 'SFT 빌드 오류'), !r.ok);
+      await refreshAll();
+    };
+
+    el('compileStateClsBtn').onclick = async () => {
+      const r = await apiPost('/api/processors/run', { job: 'compile_state_cls' });
+      showToast(
+        r.ok ? `상태 분류(YOLO11n-cls) 데이터셋 빌드 완료 (${(r.state_buckets || []).length}개 상태 버킷)` : r.error,
+        !r.ok
+      );
       await refreshAll();
     };
 
     el('exportGoldenYoloBtn').onclick = async () => {
-      const r = await apiPost('/api/processors/run', { job: 'export_golden_yolo', only_approved: false });
+      const r = await apiPost('/api/processors/run', { job: 'export_golden_yolo', only_approved: false, balance_rare_classes: true });
       showToast(
-        r.ok ? `YOLO-Pose Golden 패키징 완료 (${r.exported_clips}클립 · ${r.exported_frames}장 → data.yaml)` : r.error,
+        r.ok ? `YOLO11s-pose Golden 패키징 완료 (${r.exported_clips}클립 · ${r.exported_frames}장 · 희소 밸런싱 ${r.rebalanced_clips?.length || 0}클립)` : r.error,
         !r.ok
       );
       await refreshAll();
@@ -644,20 +827,38 @@
       const clip = getActiveClip();
       if (!clip || state.clickedPts.length !== 3) return;
       const fIdx = Number(el('refFrameSelect').value || 0);
+      const keepKey = `${clip.split}/${clip.clip_name}`;
       const r = await apiPost('/api/clips/project_k3', {
         split: clip.split,
         clip_name: clip.clip_name,
         class_id: Number(el('k3ClassSelect').value),
         ref_frame_stem: clip.frames[fIdx] || 'frame_0000',
         clicked_k3_uv_px: state.clickedPts,
+        append_instance: Boolean(el('appendInstChk').checked),
+        auto_propagate_twin: Boolean(el('autoTwinChk').checked),
       });
       if (r.ok) {
+        const twinMsg = r.twin_propagation?.ok
+          ? ` + 트윈 카메라(${r.twin_propagation.labeled_frames}장) 자동 전파 완료!`
+          : '';
         el('k3ResultSummary').textContent =
-          `투영 완료: 총 ${r.labeled_frames}장 YOLO-Pose 생성 · Depth 가림(v=1) 감지 ${r.occluded_keypoint_instances}점`;
+          `투영 완료: 본 클립 ${r.labeled_frames}장 (누적 부품 ${r.instance_count_in_clip || 1}개) · Depth 가림(v=1) ${r.occluded_keypoint_instances}점${twinMsg}`;
         renderPreviewGallery(r.preview_rels || []);
-        showToast(`${clip.clip_name}: ${r.labeled_frames}장 3D 자동 라벨 & Preview 생성 완료!`);
-        const clipsRes = await apiGet('/api/clips');
+        showToast(`${clip.clip_name}: ${r.labeled_frames}장 3D 자동 라벨 생성 완료${twinMsg}`);
+        const [clipsRes, healthRes] = await Promise.all([apiGet('/api/clips'), apiGet('/api/dataset_health')]);
         state.clips = clipsRes.clips || [];
+        state.health = healthRes;
+        renderHealth();
+        // If user is in `unlabeled_primary`, advance cleanly to the next unlabeled clip or refresh composite view
+        if (el('appendInstChk').checked) {
+          state.clickedPts = [];
+          redrawK3Canvas();
+          updateClickedStatus();
+          populateK3Selectors(keepKey);
+        } else {
+          populateK3Selectors(el('clipFilterSelect').value === 'unlabeled_primary' ? null : keepKey);
+          renderPreviewGallery(r.preview_rels || []);
+        }
       } else {
         showToast(r.error || '3D 투영 실패', true);
       }

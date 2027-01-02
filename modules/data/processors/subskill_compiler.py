@@ -12,9 +12,16 @@ from pathlib import Path
 from typing import Any, Sequence
 import numpy as np
 
-from modules.common.contracts import ObservationMode, SubSkillId, SubSkillSpec, get_subskill_spec
+from modules.common.contracts import (
+    ObservationMode,
+    SubSkillId,
+    SubSkillSpec,
+    get_subskill_spec,
+    load_workcell_ontology,
+)
 from modules.common.io_png import read_depth16_png, read_rgb8_png
 from modules.common.math3d import (
+    build_part_se3_from_k3_and_normal,
     compute_seam_delta_6d,
     compute_z_stack_mm,
     matrix_to_ortho6d,
@@ -151,6 +158,8 @@ def compile_subskill_episode(
     *,
     out_dataset_dir: Path | None = None,
     target_pose_m_zyz_deg: Sequence[float] | None = None,
+    landmarks_base_m: Sequence[Sequence[float]] | None = None,
+    landmarks_3d_json: Path | None = None,
     surface_normal_base: Sequence[float] = (0.0, 1.0, 0.0),
     zone_r_stack_points_base_m: np.ndarray | None = None,
     estimated_mass_kg: float = 0.65,
@@ -183,9 +192,41 @@ def compile_subskill_episode(
         link6_se3s.append(tl6)
         tcp_se3s.append(ttcp)
 
-    t_target = pose_zyz_to_se3(target_pose_m_zyz_deg) if target_pose_m_zyz_deg is not None else tcp_se3s[-1]
     n_vec = np.asarray(surface_normal_base, dtype=np.float64).reshape(3)
     n_vec = n_vec / max(float(np.linalg.norm(n_vec)), 1e-9)
+
+    resolved_k3: np.ndarray | None = None
+    k3_gmode = load_workcell_ontology().resolve_subskill_part(spec.subskill_id.value).k3_geometry_mode
+    lm_fp = Path(landmarks_3d_json) if landmarks_3d_json is not None else (
+        (Path(d405_cam_dir) / "landmarks_3d.json") if d405_cam_dir is not None else None
+    )
+    if landmarks_base_m is not None:
+        resolved_k3 = np.asarray(landmarks_base_m, dtype=np.float64).reshape(3, 3)
+    elif lm_fp is not None and lm_fp.is_file():
+        lm_doc = json.loads(lm_fp.read_text(encoding="utf-8"))
+        if "landmarks_base_m" in lm_doc:
+            resolved_k3 = np.asarray(lm_doc["landmarks_base_m"], dtype=np.float64).reshape(3, 3)
+            cid = lm_doc.get("class_id")
+            ont = load_workcell_ontology()
+            if cid is not None and int(cid) in ont.parts_by_class_id:
+                k3_gmode = ont.parts_by_class_id[int(cid)].k3_geometry_mode
+
+    if target_pose_m_zyz_deg is not None:
+        t_target = pose_zyz_to_se3(target_pose_m_zyz_deg)
+        target_frame_source = "explicit_target_pose_zyz"
+    elif resolved_k3 is not None:
+        # ADR-009 Constitutional Alignment: compile seam_delta_6d against K=3 Part Frame `T_base_part`!
+        t_target = build_part_se3_from_k3_and_normal(
+            resolved_k3[0],
+            resolved_k3[1],
+            resolved_k3[2],
+            approach_normal_base=n_vec,
+            k3_geometry_mode=k3_gmode,
+        )
+        target_frame_source = "k3_part_frame"
+    else:
+        t_target = tcp_se3s[-1]
+        target_frame_source = "legacy_episode_end_tcp_fallback"
 
     z_stack_m = 0.0
     if zone_r_stack_points_base_m is not None:
@@ -292,6 +333,7 @@ def compile_subskill_episode(
         "total_episodes": ep_idx + 1,
         "low_dim_obs_size": spec.low_dim_obs_size,
         "action_dim": spec.action_dim,
+        "target_frame_source": target_frame_source,
         "contamination_guards": {
             "approach_keypose_rdp_mm": 3.0,
             "contact_raw_uncompressed_hz": 50,
@@ -307,6 +349,7 @@ def compile_subskill_episode(
         "num_steps_50hz": num_steps,
         "obs_shape": list(obs_mat.shape),
         "action_shape": list(act_mat.shape),
+        "target_frame_source": target_frame_source,
         "total_episodes": ep_idx + 1,
     }
 
@@ -317,6 +360,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--raw-jsonl", type=Path, required=True)
     parser.add_argument("--out-dir", type=Path, default=None)
     parser.add_argument("--d405-dir", type=Path, default=None)
+    parser.add_argument("--landmarks-json", type=Path, default=None, help="K=3 landmarks_3d.json for T_base_part alignment")
     parser.add_argument("--mass-kg", type=float, default=0.65)
     args = parser.parse_args(argv)
 
@@ -325,6 +369,7 @@ def main(argv: list[str] | None = None) -> int:
         args.raw_jsonl,
         out_dataset_dir=args.out_dir,
         d405_cam_dir=args.d405_dir,
+        landmarks_3d_json=args.landmarks_json,
         estimated_mass_kg=args.mass_kg,
     )
     print(json.dumps(summary, indent=2, ensure_ascii=False))

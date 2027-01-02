@@ -43,6 +43,16 @@ def test_constitutional_ontology_ssot_and_agents_law() -> None:
         "output_bin_state",
         "panel_led_state",
     }
+    # ADR-009 K=3 Part-Intrinsic Geometric Constitution Invariants
+    assert ont.k3_constitution.kpt_shape == (3, 3)
+    assert ont.k3_constitution.fliplr == 0.0
+    assert ont.k3_constitution.flipud == 0.0
+    assert ont.k3_constitution.flip_idx == ()
+    assert ont.k3_constitution.coord_space == "raw_unrotated_1280x720"
+    assert ont.parts_by_id["digital_scale_platter_lcd"].k3_geometry_mode == "platter_and_lcd_roi"
+    for cid, part in ont.parts_by_class_id.items():
+        if cid != 8:
+            assert part.k3_geometry_mode == "origin_and_lr_axis"
 
 
 def test_data_collection_plan_and_yolo_exporter_strictly_match_ontology(tmp_path: Path) -> None:
@@ -58,6 +68,7 @@ def test_data_collection_plan_and_yolo_exporter_strictly_match_ontology(tmp_path
     for cid, part in ont.parts_by_class_id.items():
         entry = k3_map[cid]
         assert entry["name"] == part.canonical_id, f"Class {cid} name drift: {entry['name']} != {part.canonical_id}"
+        assert entry["k3_geometry_mode"] == part.k3_geometry_mode
         assert entry["kp0"] == part.kp0
         assert entry["kp1"] == part.kp1
         assert entry["kp2"] == part.kp2

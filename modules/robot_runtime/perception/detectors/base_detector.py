@@ -1,4 +1,4 @@
-"""Common detector plugin interface for zero-code-change `W2 ArUco` <-> `W3+ Student YOLO .trt` swap."""
+"""Common detector plugin interface for zero-code-change `W2 ArUco` <-> `W3+ Unified YOLO .trt/.onnx` swap."""
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
@@ -13,6 +13,8 @@ class DetectedPart2D:
     bbox_xyxy_px: tuple[float, float, float, float]
     keypoints_xy_px: tuple[tuple[float, float], ...] = ()
     is_human_or_hand: bool = False
+    keypoints_vis_conf: tuple[float, ...] = ()
+    predicted_device_state: str | None = None
 
 
 class PerceptionDetectorPlugin(ABC):

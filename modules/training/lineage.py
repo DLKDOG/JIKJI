@@ -13,6 +13,7 @@ from modules.common.runtime_env.resolver import PROJECT_ROOT, resolve_training_r
 VALID_PIPELINES = ("residual_rl", "imitation_act", "vision_yolo", "vlm_lora")
 LINEAGE_FILENAME = "run_lineage.json"
 _MODEL_ITER_RE = re.compile(r"^model_(\d+)\.pt$")
+_VERSION_DIR_RE = re.compile(r"^(?:[vV]|ds_v)\d|.*_v\d")
 
 
 def _utc_now() -> str:
@@ -62,7 +63,7 @@ def resolve_versioned_dataset_dir(
         subdirs = sorted(
             [d for d in base.iterdir() if d.is_dir() and not d.name.startswith(".") and d.name != "runs"]
         )
-        versioned = [d for d in subdirs if d.name.startswith(("v", "V", "ds_v")) or "_v" in d.name]
+        versioned = [d for d in subdirs if _VERSION_DIR_RE.match(d.name)]
         if versioned:
             chosen = versioned[-1]
             return chosen, chosen.name

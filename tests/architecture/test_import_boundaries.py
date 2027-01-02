@@ -43,6 +43,15 @@ FORBIDDEN_IN_VLLM_SERVICE = {
 }
 
 HARDCODED_HOME_RE = re.compile(r"/home/[A-Za-z0-9_.-]+")
+IGNORED_DIR_PARTS = {".venv", "venv", "__pycache__", ".git", ".pytest_cache"}
+
+
+def _iter_repo_files(root: Path, pattern: str = "*") -> list[Path]:
+    return [
+        p
+        for p in sorted(root.rglob(pattern))
+        if p.is_file() and not (set(p.relative_to(PROJECT_ROOT).parts) & IGNORED_DIR_PARTS)
+    ]
 
 
 def _extract_imported_modules(py_file: Path) -> list[str]:
@@ -80,7 +89,7 @@ def test_no_sibling_imports_across_domain_modules() -> None:
 
     for owner in SEVEN_MODULES:
         owner_dir = MODULES_ROOT / owner
-        for py_file in sorted(owner_dir.rglob("*.py")):
+        for py_file in _iter_repo_files(owner_dir, "*.py"):
             for imp in _extract_imported_modules(py_file):
                 parts = imp.split(".")
                 if parts[0] == "modules" and len(parts) >= 2:
@@ -102,7 +111,7 @@ def test_no_sibling_imports_across_domain_modules() -> None:
 
 def test_common_module_stays_pure_lightweight() -> None:
     violations: list[str] = []
-    for py_file in sorted((MODULES_ROOT / "common").rglob("*.py")):
+    for py_file in _iter_repo_files(MODULES_ROOT / "common", "*.py"):
         for imp in _extract_imported_modules(py_file):
             root_pkg = imp.split(".")[0]
             if root_pkg in FORBIDDEN_IN_COMMON:
@@ -112,7 +121,7 @@ def test_common_module_stays_pure_lightweight() -> None:
 
 def test_vllm_service_has_zero_ros2_or_sim_dependency() -> None:
     violations: list[str] = []
-    for py_file in sorted((MODULES_ROOT / "vllm_service").rglob("*.py")):
+    for py_file in _iter_repo_files(MODULES_ROOT / "vllm_service", "*.py"):
         for imp in _extract_imported_modules(py_file):
             root_pkg = imp.split(".")[0]
             if root_pkg in FORBIDDEN_IN_VLLM_SERVICE:
@@ -122,7 +131,7 @@ def test_vllm_service_has_zero_ros2_or_sim_dependency() -> None:
 
 def test_no_deprecated_omni_isaac_or_hardcoded_home_paths() -> None:
     deprecated_hits: list[str] = []
-    for py_file in sorted(MODULES_ROOT.rglob("*.py")):
+    for py_file in _iter_repo_files(MODULES_ROOT, "*.py"):
         for imp in _extract_imported_modules(py_file):
             if imp.startswith("omni.isaac"):
                 deprecated_hits.append(f"{py_file.relative_to(PROJECT_ROOT)} imports deprecated '{imp}'")
@@ -132,9 +141,7 @@ def test_no_deprecated_omni_isaac_or_hardcoded_home_paths() -> None:
     scan_suffixes = {".py", ".yaml", ".yml", ".sh"}
     hardcoded_hits: list[str] = []
     for d in scan_dirs:
-        for f in sorted((PROJECT_ROOT / d).rglob("*")):
-            if not f.is_file():
-                continue
+        for f in _iter_repo_files(PROJECT_ROOT / d, "*"):
             if f.suffix in scan_suffixes or f.name.startswith("Dockerfile"):
                 text = f.read_text(encoding="utf-8")
                 for m in HARDCODED_HOME_RE.findall(text):
